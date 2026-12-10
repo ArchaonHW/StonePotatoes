@@ -459,7 +459,10 @@ available after it expires. An active non-aggression pact blocks the demo's
 Declare War action; after it expires, war state is recorded and replayable.
 Declaring war starts a deterministic engagement with one simultaneous volley;
 each later monthly Advance resolves one more volley while both battlefield
-forces survive. The demo reports cumulative losses, remaining forces, and
+forces survive. Choose a balanced, aggressive, or defensive stance for the
+Northland force; aggressive exchanges damage for higher losses, while defense
+reduces both outgoing damage and incoming losses. Monthly projections include
+the selected stance. The demo reports cumulative losses, remaining forces, and
 whether the engagement continues. Each volley queues one-time casualty events
 that are deducted from military logistics stocks on the next Advance alongside
 recruitment and attrition. Replaying the seed and command log rebuilds the same
@@ -469,7 +472,7 @@ battle volley costs one monthly ration per surviving battlefield troop, queued
 for the next Advance; the reserve-to-demand ratio scales combat morale from
 50% to 100%, with full effectiveness when at least one monthly ration is in
 reserve.
-New war actions use save format v2, while existing v1 action logs remain loadable.
+Save format v3 records battle stances; v1 and v2 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can

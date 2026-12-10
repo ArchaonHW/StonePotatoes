@@ -22,6 +22,7 @@
 | 文明 demo 套用戰鬥傷亡（Issue #160） | `examples/civilization_demo.cpp` | 以 `SDModel::AddEvent` 安排每輪一次性兵力損失，於下一回合與正常招募、損耗合併結算 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 月度持續交戰（Issue #162） | `examples/civilization_demo.cpp` | 宣戰首輪後，每次月度 Advance 再解析一輪同步齊射；累計傷亡、存活兵力、交戰狀態與結束結果皆由指令 log 確定性重播；不含增援、戰術選擇、兵種或多戰線 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 戰鬥補給效果（Issue #164） | `examples/civilization_demo.cpp` | 每輪按存活部隊扣列一個月的額外口糧；儲備不足時士氣傷害因子在 50–100% 間縮放，並顯示庫存、戰備度與補給成本；由命令重播確定性恢復 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 戰鬥姿態（Issue #166） | `examples/civilization_demo.cpp` | 平衡／進攻／防守姿態改變宣戰及每月交戰；月度預覽採用選定姿態；存檔 v3 記錄姿態並保留 v1/v2 讀取相容 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |

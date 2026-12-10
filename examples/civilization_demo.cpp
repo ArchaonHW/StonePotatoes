@@ -18,6 +18,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -36,7 +37,7 @@ constexpr std::uint32_t kSeed = 0x5eed142U;
 constexpr int kTermMonths = 4;
 constexpr int kGameMonths = 12;
 constexpr float kSupplyPerTroopPerMonth = 0.1f;
-constexpr int kSaveFormatVersion = 2;
+constexpr int kSaveFormatVersion = 3;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
 constexpr const char* kSavePath = "riverlands-save.txt";
@@ -46,6 +47,12 @@ enum class Order {
     Harvest,
     ExportGrain,
     Recruit,
+};
+
+enum class BattleStance {
+    Balanced,
+    Aggressive,
+    Defensive,
 };
 
 enum class CommandType {
@@ -58,7 +65,17 @@ struct DemoCommand {
     CommandType type = CommandType::Advance;
     Order order = Order::Balanced;
     int leaderIndex = 0;
+    BattleStance stance = BattleStance::Balanced;
 };
+
+const char* BattleStanceName(BattleStance stance) {
+    switch (stance) {
+    case BattleStance::Balanced: return "Balanced";
+    case BattleStance::Aggressive: return "Aggressive";
+    case BattleStance::Defensive: return "Defensive";
+    }
+    return "Balanced";
+}
 
 struct RegionMonthlyProjection {
     float population = 0.0f;
@@ -101,6 +118,7 @@ struct CivilizationGame {
     bool atWar = false;
     bool battleResolved = false;
     bool battleOngoing = false;
+    BattleStance battleStance = BattleStance::Balanced;
     float northCombatReadiness = 1.0f;
     float southCombatReadiness = 1.0f;
     float northBattleSupplyUpkeep = 0.0f;
@@ -224,6 +242,18 @@ struct CivilizationGame {
         southBattleSupplyUpkeep = defenderSupplyDemand;
         engagement.attackerMoraleFactor = northCombatReadiness;
         engagement.defenderMoraleFactor = southCombatReadiness;
+        switch (battleStance) {
+        case BattleStance::Balanced:
+            break;
+        case BattleStance::Aggressive:
+            engagement.attackerDamagePerUnit *= 1.25f;
+            engagement.attackerDurability *= 0.8f;
+            break;
+        case BattleStance::Defensive:
+            engagement.attackerDamagePerUnit *= 0.75f;
+            engagement.attackerTerrainDamageReduction = 0.25f;
+            break;
+        }
         const auto volley = Civ::Military::ResolveEngagement(engagement);
         openingBattle.attackerLosses += volley.attackerLosses;
         openingBattle.defenderLosses += volley.defenderLosses;
@@ -244,7 +274,8 @@ struct CivilizationGame {
               << ": Northland lost " << std::fixed << std::setprecision(1)
               << volley.attackerLosses << " troops; Southbank lost "
               << volley.defenderLosses
-              << ". Readiness " << northCombatReadiness << '/'
+              << ". Stance " << BattleStanceName(battleStance)
+              << "; readiness " << northCombatReadiness << '/'
               << southCombatReadiness << "; battle rations "
               << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
               << " queued for the next monthly Advance.";
@@ -273,8 +304,10 @@ struct CivilizationGame {
         }
     }
 
-    void Advance(Order order, const std::string& nextLeader) {
+    void Advance(Order order, const std::string& nextLeader,
+                 BattleStance stance = BattleStance::Balanced) {
         if (finished) return;
+        battleStance = stance;
         const auto productionNorth = Civ::Economic::TradeProductionParameterName(0);
         const auto productionSouth = Civ::Economic::TradeProductionParameterName(1);
         const auto routeNorthSouth = Civ::Economic::TradeRouteParameterName(0, 1);
@@ -381,6 +414,10 @@ void ResolveOpeningBattle(CivilizationGame& game) {
 bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
                   bool record) {
     if (game.finished) return false;
+    if (static_cast<int>(command.stance) <
+            static_cast<int>(BattleStance::Balanced) ||
+        static_cast<int>(command.stance) >
+            static_cast<int>(BattleStance::Defensive)) return false;
     if (command.type == CommandType::SignPeacePact) {
         if (game.atWar) return false;
         const bool signedPact = game.treaties.Sign(
@@ -390,6 +427,7 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
     } else if (command.type == CommandType::DeclareWar) {
         if (game.atWar || !game.treaties.CanDeclareWar(0, 1)) return false;
         game.atWar = true;
+        game.battleStance = command.stance;
         game.events.push_back("War declared against Southbank.");
         ResolveOpeningBattle(game);
     } else if (command.type == CommandType::Advance) {
@@ -400,7 +438,8 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
             return false;
         }
         const char* leaders[] = {"North Assembly", "South Assembly"};
-        game.Advance(command.order, leaders[command.leaderIndex]);
+        game.Advance(command.order, leaders[command.leaderIndex],
+                     command.stance);
     } else {
         return false;
     }
@@ -462,7 +501,8 @@ std::string PeacePactSummary(const CivilizationGame& game) {
 }
 
 MonthlyProjection PreviewNextMonth(const CivilizationGame& game, Order order,
-                                   int leaderIndex) {
+                                   int leaderIndex,
+                                   BattleStance stance = BattleStance::Balanced) {
     MonthlyProjection projection;
     CivilizationGame projected = game;
     if (projected.finished) {
@@ -476,7 +516,7 @@ MonthlyProjection PreviewNextMonth(const CivilizationGame& game, Order order,
     const float grainBefore[] = {game.Stock(0), game.Stock(1)};
     const float treasuryBefore[] = {game.Treasury(0), game.Treasury(1)};
     const float troopsBefore[] = {game.Troops(0), game.Troops(1)};
-    projected.Advance(order, leaders[safeLeaderIndex]);
+    projected.Advance(order, leaders[safeLeaderIndex], stance);
     for (std::size_t region = 0; region < 2; ++region) {
         projection.regions[region] = {
             projected.Population(region) - populationBefore[region],
@@ -505,6 +545,13 @@ bool ReplayCommands(const std::vector<DemoCommand>& commands,
     return true;
 }
 
+bool ParseInteger(const std::string& text, int& value) {
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto parsed = std::from_chars(begin, end, value);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
 std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
     std::ostringstream output;
     output << "STONEPOTATOES_RIVERLANDS\n" << kSaveFormatVersion << '\n' << kSeed << '\n'
@@ -512,11 +559,12 @@ std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
     for (const auto& command : commands) {
         if (command.type == CommandType::Advance) {
             output << "A " << static_cast<int>(command.order) << ' '
-                   << command.leaderIndex << '\n';
+                   << command.leaderIndex << ' '
+                   << static_cast<int>(command.stance) << '\n';
         } else if (command.type == CommandType::SignPeacePact) {
             output << "P\n";
         } else {
-            output << "W\n";
+            output << "W " << static_cast<int>(command.stance) << '\n';
         }
     }
     return output.str();
@@ -532,31 +580,54 @@ bool DeserializeCommands(const std::string& text,
     std::size_t count = 0;
     if (!(input >> magic >> version >> seed >> count) ||
         magic != "STONEPOTATOES_RIVERLANDS" ||
-        (version != 1 && version != kSaveFormatVersion) ||
+        (version < 1 || version > kSaveFormatVersion) ||
         seed != kSeed || count > kMaxSaveCommands) {
         return false;
     }
     std::vector<DemoCommand> parsed;
     parsed.reserve(count);
+    std::string line;
+    std::getline(input, line);
     for (std::size_t i = 0; i < count; ++i) {
-        char type = '\0';
-        if (!(input >> type)) return false;
-        if (type == 'A') {
+        if (!std::getline(input, line)) return false;
+        std::istringstream commandLine(line);
+        std::vector<std::string> fields;
+        std::string field;
+        while (commandLine >> field) fields.push_back(field);
+        if (fields.empty()) return false;
+        if (fields[0] == "A") {
             int order = -1;
             int leader = -1;
-            if (!(input >> order >> leader) || order < 0 ||
+            int stance = static_cast<int>(BattleStance::Balanced);
+            if ((fields.size() != 3 && fields.size() != 4) ||
+                !ParseInteger(fields[1], order) ||
+                !ParseInteger(fields[2], leader) ||
+                (fields.size() == 4 && !ParseInteger(fields[3], stance)) ||
+                order < 0 ||
                 order > static_cast<int>(Order::Recruit) ||
-                leader < 0 || leader > 1) {
+                leader < 0 || leader > 1 ||
+                stance < static_cast<int>(BattleStance::Balanced) ||
+                stance > static_cast<int>(BattleStance::Defensive)) {
                 return false;
             }
             parsed.push_back({CommandType::Advance,
-                              static_cast<Order>(order), leader});
-        } else if (type == 'P') {
+                              static_cast<Order>(order), leader,
+                              static_cast<BattleStance>(stance)});
+        } else if (fields[0] == "P" && fields.size() == 1) {
             parsed.push_back({CommandType::SignPeacePact,
                               Order::Balanced, 0});
-        } else if (type == 'W' && version >= 2) {
+        } else if (fields[0] == "W" && version >= 2 &&
+                   (fields.size() == 1 || fields.size() == 2)) {
+            int stance = static_cast<int>(BattleStance::Balanced);
+            if (fields.size() == 2 &&
+                (!ParseInteger(fields[1], stance) ||
+                 stance < static_cast<int>(BattleStance::Balanced) ||
+                 stance > static_cast<int>(BattleStance::Defensive))) {
+                return false;
+            }
             parsed.push_back({CommandType::DeclareWar,
-                              Order::Balanced, 0});
+                              Order::Balanced, 0,
+                              static_cast<BattleStance>(stance)});
         } else {
             return false;
         }
@@ -655,7 +726,8 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.politics.term.monthsPastDue << ':'
           << game.politics.term.electionDue << ':'
           << game.treaties.ActiveTreaties().size() << ':' << game.atWar << ':'
-          << game.battleResolved << ':' << game.battleOngoing;
+          << game.battleResolved << ':' << game.battleOngoing << ':'
+          << static_cast<int>(game.battleStance);
     if (game.battleResolved) {
         final << ':' << game.openingBattle.attackerLosses << ':'
               << game.openingBattle.defenderLosses << ':'
@@ -908,7 +980,8 @@ int RunSmoke(bool expectVictory) {
 }
 
 void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
-              CivilizationGame& game, Order& order, int& leaderIndex) {
+              CivilizationGame& game, Order& order, int& leaderIndex,
+              BattleStance& stance) {
     static std::string saveStatus = std::string("Save path: ") + kSavePath;
     const float northRadius = 10.0f + std::sqrt(std::max(game.Population(0), 0.0f)) * 0.25f;
     const float southRadius = 10.0f + std::sqrt(std::max(game.Population(1), 0.0f)) * 0.25f;
@@ -969,10 +1042,17 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     int selectedOrder = static_cast<int>(order);
     ImGui::Combo("Next month's order", &selectedOrder, orders, IM_ARRAYSIZE(orders));
     order = static_cast<Order>(selectedOrder);
+    static const char* stances[] = {"Balanced", "Aggressive", "Defensive"};
+    int selectedStance = static_cast<int>(stance);
+    ImGui::Combo("Battle stance", &selectedStance, stances,
+                 IM_ARRAYSIZE(stances));
+    stance = static_cast<BattleStance>(selectedStance);
+    ImGui::TextWrapped("Aggressive: +25%% damage, +25%% incoming losses. Defensive: -25%% damage, -25%% incoming losses.");
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished) {
-        const auto projection = PreviewNextMonth(game, order, leaderIndex);
+        const auto projection = PreviewNextMonth(game, order, leaderIndex,
+                                                 stance);
         ImGui::TextWrapped("Next Advance projection (model estimate; does not change the game):");
         ImGui::Text("Northland Δ population %+.1f, grain %+.1f, treasury %+.1f, troops %+.1f",
             projection.regions[0].population, projection.regions[0].grain,
@@ -986,7 +1066,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         }
     }
     if (!game.finished && ImGui::Button("Advance one month")) {
-        ApplyCommand(game, {CommandType::Advance, order, leaderIndex}, true);
+        ApplyCommand(game, {CommandType::Advance, order, leaderIndex, stance}, true);
     }
     ImGui::SameLine();
     if (!game.finished && !game.atWar &&
@@ -1002,7 +1082,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.treaties.CanDeclareWar(0, 1)) {
         if (ImGui::Button("Declare war on Southbank")) {
             ApplyCommand(game,
-                {CommandType::DeclareWar, Order::Balanced, 0}, true);
+                {CommandType::DeclareWar, Order::Balanced, 0, stance}, true);
         }
     } else if (!game.atWar && !game.treaties.CanDeclareWar(0, 1)) {
         ImGui::TextDisabled("The active non-aggression pact blocks war.");
@@ -1054,11 +1134,12 @@ int main(int argc, char** argv) {
     }
     CivilizationGame game;
     Order order = Order::Balanced;
+    BattleStance stance = BattleStance::Balanced;
     int leaderIndex = 0;
     while (!renderer.ShouldClose()) {
         renderer.BeginFrame();
         renderer.SetView(0.0f, 0.0f, 1.0f);
-        DrawGame(renderer, game, order, leaderIndex);
+        DrawGame(renderer, game, order, leaderIndex, stance);
         renderer.EndFrame();
     }
     renderer.Shutdown();
