@@ -21,6 +21,7 @@
 #include <civilization/diplomacy/Diplomacy.h>
 #include <civilization/diplomacy/TreatyLedger.h>
 #include <civilization/population/PopulationDynamics.h>
+#include <civilization/population/SocialMobility.h>
 #include <civilization/population/PopulationCalibration.h>
 #include <networking/core/LockstepSync.h>
 #include <data/AssetCache.h>
@@ -1163,6 +1164,23 @@ int main(int argc, char** argv) {
             rejectedCycle = true;
         }
         if (!rejectedCycle) return 146;
+    }
+
+    // Verify the installed social mobility model conserves population.
+    {
+        using namespace StonePotatoes::Civilization::Population;
+        const auto state = BuildSocialPopulationState(
+            {{"group-a", 100.0}, {"group-b", 50.0}});
+        const auto update = AdvanceSocialPopulation(
+            state, {{"group-a", "group-b", 0.2},
+                    {"group-b", "group-a", 0.1}});
+        if (update.state.populationByGroup.at("group-a") != 85.0 ||
+            update.state.populationByGroup.at("group-b") != 65.0 ||
+            update.totalPopulationAtStart != update.totalPopulationAtEnd ||
+            update.groups[0].inflow != 5.0 ||
+            update.groups[0].outflow != 20.0) {
+            return 147;
+        }
     }
 
     // Verify the installed military model applies shortages to troop stocks.

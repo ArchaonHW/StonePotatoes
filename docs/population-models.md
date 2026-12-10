@@ -211,3 +211,35 @@ population.Step(); // advance one month
 
 This is a deterministic regional population slice; it does not combine
 regional migration with age cohorts or model migration costs and policy.
+
+## Social-group mobility
+
+`BuildSocialPopulationState` accepts game-defined stable group IDs and finite,
+nonnegative starting populations. `AdvanceSocialPopulation` applies one
+directed mobility matrix as fractions of each source group's population at
+the start of that turn. The sum of outgoing rates from any source cannot
+exceed `1.0`; invalid IDs, duplicate edges, self-transfers, out-of-range or
+non-finite rates are rejected. Transfers are computed simultaneously, so an
+incoming resident cannot leave again in the same update. Mobility conserves
+total population and returns start/end population plus each group's inflow and
+outflow. Call it once per turn with that turn's caller-supplied rates for a
+multi-turn simulation.
+
+```cpp
+#include <civilization/population/SocialMobility.h>
+
+using namespace StonePotatoes::Civilization::Population;
+
+auto state = BuildSocialPopulationState(
+    {{"group-a", 100.0}, {"group-b", 50.0}});
+auto turn = AdvanceSocialPopulation(
+    state, {{"group-a", "group-b", 0.2},
+            {"group-b", "group-a", 0.1}});
+state = turn.state;
+// Query turn.groups for per-group inflow/outflow and end population.
+```
+
+The model treats group IDs as labels only; it does not define class categories,
+social values, political positions, or rules for non-mobility births, deaths,
+or external population changes. Those policies and the rates belong to the
+game.

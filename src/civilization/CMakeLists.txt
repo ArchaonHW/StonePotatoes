@@ -9,6 +9,7 @@ add_library(StonePotatoesCivilization STATIC
     economic/CurrencySupply.cpp
     population/PopulationDynamics.cpp
     population/PopulationCalibration.cpp
+    population/SocialMobility.cpp
     culture/CultureDiffusion.cpp
     culture/CultureFormation.cpp
     military/MilitaryLogistics.cpp
