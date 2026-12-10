@@ -144,6 +144,13 @@ target_link_libraries(StonePotatoesCultureSemanticsTests PRIVATE
     StonePotatoesCivilization)
 add_test(NAME civilization_culture_semantics_unit
     COMMAND StonePotatoesCultureSemanticsTests)
+
+add_executable(StonePotatoesIntelLedgerTests unit/test_intel_ledger.cpp)
+target_include_directories(StonePotatoesIntelLedgerTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(StonePotatoesIntelLedgerTests PRIVATE
+    StonePotatoesCivilization)
+add_test(NAME civilization_intel_ledger_unit COMMAND StonePotatoesIntelLedgerTests)
 # No GPU / no loader → exit 77 → ctest reports Skipped (not Failed/Passed).
 # 無 GPU / loader 時回傳 77，ctest 顯示為 Skipped。
 set_tests_properties(vulkan_unit PROPERTIES SKIP_RETURN_CODE 77)
