@@ -9,6 +9,7 @@
 #include "civilization/diplomacy/TreatyLedger.h"
 #include "civilization/economic/CurrencySupply.h"
 #include "civilization/economic/TradeNetwork.h"
+#include "civilization/military/BattleResolution.h"
 #include "civilization/military/MilitaryLogistics.h"
 #include "civilization/politics/ElectionCycle.h"
 #include "civilization/population/PopulationDynamics.h"
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -96,6 +98,8 @@ struct CivilizationGame {
     bool finished = false;
     bool won = false;
     bool atWar = false;
+    bool battleResolved = false;
+    Civ::Military::BattleResult openingBattle;
     std::vector<std::string> history;
     std::vector<std::string> events;
     std::vector<DemoCommand> commands;
@@ -273,6 +277,32 @@ struct CivilizationGame {
     }
 };
 
+std::string BattleReportSummary(const CivilizationGame& game) {
+    if (!game.battleResolved) return "No battle has been resolved.";
+    std::ostringstream summary;
+    summary << std::fixed << std::setprecision(1)
+            << "First battle: Northland lost " << game.openingBattle.attackerLosses
+            << " troops; Southbank lost " << game.openingBattle.defenderLosses
+            << "; " << game.openingBattle.roundsCompleted << " rounds, survivors "
+            << game.openingBattle.survivingAttackers << '/'
+            << game.openingBattle.survivingDefenders << '.';
+    return summary.str();
+}
+
+void ResolveOpeningBattle(CivilizationGame& game) {
+    Civ::Military::EngagementConfig engagement;
+    engagement.attackerUnits = game.Troops(0);
+    engagement.defenderUnits = game.Troops(1);
+    engagement.attackerDamagePerUnit = 0.12f;
+    engagement.defenderDamagePerUnit = 0.10f;
+    engagement.attackerDurability = 4.0f;
+    engagement.defenderDurability = 4.0f;
+    game.openingBattle = Civ::Military::ResolveBattle(engagement, 6);
+    game.battleResolved = true;
+    game.events.push_back(BattleReportSummary(game) +
+                          " Logistics roster stocks remain unchanged.");
+}
+
 bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
                   bool record) {
     if (game.finished) return false;
@@ -286,6 +316,7 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
         if (game.atWar || !game.treaties.CanDeclareWar(0, 1)) return false;
         game.atWar = true;
         game.events.push_back("War declared against Southbank.");
+        ResolveOpeningBattle(game);
     } else if (command.type == CommandType::Advance) {
         const int order = static_cast<int>(command.order);
         if (order < static_cast<int>(Order::Balanced) ||
@@ -545,7 +576,15 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.politics.term.monthsServed << ':'
           << game.politics.term.monthsPastDue << ':'
           << game.politics.term.electionDue << ':'
-          << game.treaties.ActiveTreaties().size() << ':' << game.atWar;
+          << game.treaties.ActiveTreaties().size() << ':' << game.atWar << ':'
+          << game.battleResolved;
+    if (game.battleResolved) {
+        final << ':' << game.openingBattle.attackerLosses << ':'
+              << game.openingBattle.defenderLosses << ':'
+              << game.openingBattle.survivingAttackers << ':'
+              << game.openingBattle.survivingDefenders << ':'
+              << game.openingBattle.roundsCompleted;
+    }
     for (const auto& treaty : game.treaties.ActiveTreaties()) {
         final << ':' << treaty.factionA << ':' << treaty.factionB << ':'
               << static_cast<int>(treaty.type) << ':' << treaty.monthsRemaining;
@@ -599,8 +638,8 @@ int RunSmoke(bool expectVictory) {
     if (PeacePactMonthsRemaining(warGame) != 0 ||
         !ApplyCommand(warGame,
             {CommandType::DeclareWar, Order::Balanced, 0}, true) ||
-        !warGame.atWar || warGame.events.back() !=
-            "War declared against Southbank.") {
+        !warGame.atWar ||
+        warGame.events.back().find("First battle: Northland lost ") != 0) {
         std::fprintf(stderr, "war declaration did not unlock after pact expiration\n");
         return 1;
     }
@@ -823,6 +862,9 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     if (game.atWar) {
         ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
                            "War declared against Southbank.");
+        const auto battleReport = BattleReportSummary(game);
+        ImGui::TextWrapped("%s Logistics roster stocks remain unchanged.",
+                           battleReport.c_str());
     }
     ImGui::Text("Leader: %s  |  Election history: %zu",
         game.politics.leadership.officeHolderId.c_str(), game.politics.history.size());
@@ -864,7 +906,8 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ApplyCommand(game, {CommandType::Advance, order, leaderIndex}, true);
     }
     ImGui::SameLine();
-    if (!game.finished && PeacePactMonthsRemaining(game) == 0) {
+    if (!game.finished && !game.atWar &&
+        PeacePactMonthsRemaining(game) == 0) {
         if (ImGui::Button("Sign 6-month peace pact")) {
             ApplyCommand(game,
                 {CommandType::SignPeacePact, Order::Balanced, 0}, true);
@@ -878,10 +921,12 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
             ApplyCommand(game,
                 {CommandType::DeclareWar, Order::Balanced, 0}, true);
         }
-    } else if (!game.atWar) {
+    } else if (!game.atWar && !game.treaties.CanDeclareWar(0, 1)) {
         ImGui::TextDisabled("The active non-aggression pact blocks war.");
-    } else {
-        ImGui::TextDisabled("Combat resolution is outside this demo slice.");
+    } else if (game.atWar) {
+        ImGui::TextDisabled("The opening battle was resolved; further battles are outside this demo slice.");
+    } else if (game.finished) {
+        ImGui::TextDisabled("The scenario is complete; no further war actions are available.");
     }
     if (ImGui::Button("Save")) SaveGame(game, saveStatus);
     ImGui::SameLine();
