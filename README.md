@@ -464,7 +464,11 @@ whether the engagement continues. Each volley queues one-time casualty events
 that are deducted from military logistics stocks on the next Advance alongside
 recruitment and attrition. Replaying the seed and command log rebuilds the same
 battle state; unit classes, reinforcements, tactical choices, and multiple
-fronts are not modeled.
+fronts are not modeled. The panel shows current military supply reserves. Each
+battle volley costs one monthly ration per surviving battlefield troop, queued
+for the next Advance; the reserve-to-demand ratio scales combat morale from
+50% to 100%, with full effectiveness when at least one monthly ration is in
+reserve.
 New war actions use save format v2, while existing v1 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
