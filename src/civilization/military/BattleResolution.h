@@ -3,6 +3,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
+#include <vector>
 
 namespace StonePotatoes {
 namespace Civilization {
@@ -42,6 +44,31 @@ struct BattleResult {
     std::uint32_t roundsCompleted = 0;
 };
 
+/** A homogeneous unit type/stack participating in an initiative battle. */
+struct BattleUnitGroup {
+    // Stable type identifier; ties use the lower ID, attackers before
+    // defenders only when both sides use the same ID.
+    std::uint32_t stableId = 0;
+    float units = 0.0f;
+    float attackPerUnit = 0.0f;
+    // Damage points required to remove one unit in this group.
+    float defense = 1.0f;
+    float initiative = 0.0f;
+};
+
+struct InitiativeBattleConfig {
+    std::vector<BattleUnitGroup> attackers;
+    std::vector<BattleUnitGroup> defenders;
+};
+
+struct InitiativeBattleResult {
+    std::vector<BattleUnitGroup> survivingAttackers;
+    std::vector<BattleUnitGroup> survivingDefenders;
+    float attackerLosses = 0.0f;
+    float defenderLosses = 0.0f;
+    std::uint32_t roundsCompleted = 0;
+};
+
 inline constexpr std::uint32_t MaxBattleRounds = 10000;
 
 /** Resolve one simultaneous volley; losses are bounded by each side's units. */
@@ -53,6 +80,15 @@ EngagementResult ResolveEngagement(const EngagementConfig& config);
  */
 BattleResult ResolveBattle(const EngagementConfig& config,
                            std::uint32_t maxRounds);
+
+/**
+ * Resolve deterministic, sequential unit-group actions. Each living group
+ * acts once per round in descending initiative, then ascending stable ID;
+ * equal IDs across sides break in favor of attackers. Each action targets the
+ * living opposing group with the lowest defense, then lowest stable ID.
+ */
+InitiativeBattleResult ResolveInitiativeBattle(
+    const InitiativeBattleConfig& config, std::uint32_t maxRounds);
 
 } // namespace Military
 } // namespace Civilization
