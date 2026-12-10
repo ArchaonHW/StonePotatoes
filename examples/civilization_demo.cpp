@@ -324,6 +324,26 @@ std::string LatestElectionSummary(const CivilizationGame& game) {
         game.politics.history.back().finalResult);
 }
 
+std::uint32_t PeacePactMonthsRemaining(const CivilizationGame& game) {
+    for (const auto& treaty : game.treaties.ActiveTreaties()) {
+        if (treaty.type == Civ::Diplomacy::TreatyType::NonAggressionPact &&
+            treaty.factionA == 0 && treaty.factionB == 1) {
+            return treaty.monthsRemaining;
+        }
+    }
+    return 0;
+}
+
+std::string PeacePactSummary(const CivilizationGame& game) {
+    const auto monthsRemaining = PeacePactMonthsRemaining(game);
+    if (monthsRemaining > 0) {
+        return std::string("Peace pact active: ") +
+            std::to_string(monthsRemaining) +
+            " month(s) remain. Renewal is available after expiration.";
+    }
+    return "No active peace pact. A new six-month pact can be signed.";
+}
+
 MonthlyProjection PreviewNextMonth(const CivilizationGame& game, Order order,
                                    int leaderIndex) {
     MonthlyProjection projection;
@@ -524,6 +544,29 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
 }
 
 int RunSmoke(bool expectVictory) {
+    CivilizationGame treatyGame;
+    if (PeacePactMonthsRemaining(treatyGame) != 6) {
+        std::fprintf(stderr, "initial peace pact duration was not reported\n");
+        return 1;
+    }
+    for (int month = 0; month < 5; ++month) {
+        treatyGame.Advance(Order::Balanced, "North Assembly");
+    }
+    if (PeacePactMonthsRemaining(treatyGame) != 1) {
+        std::fprintf(stderr, "peace pact countdown did not reach its final month\n");
+        return 1;
+    }
+    treatyGame.Advance(Order::Balanced, "North Assembly");
+    if (PeacePactMonthsRemaining(treatyGame) != 0 ||
+        PeacePactSummary(treatyGame) !=
+            "No active peace pact. A new six-month pact can be signed." ||
+        !ApplyCommand(treatyGame,
+            {CommandType::SignPeacePact, Order::Balanced, 0}, false) ||
+        PeacePactMonthsRemaining(treatyGame) != 6) {
+        std::fprintf(stderr, "expired peace pact could not be renewed\n");
+        return 1;
+    }
+
     CivilizationGame projectionSource;
     const auto sourceBefore = DescribeGame(projectionSource);
     const auto projection = PreviewNextMonth(projectionSource, Order::Harvest, 0);
@@ -715,6 +758,8 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.Trait(0), game.Trait(1),
         game.diplomacy.Stock(Civ::Diplomacy::RelationStockName(0, 1)),
         game.treaties.ActiveTreaties().size());
+    const auto peacePactStatus = PeacePactSummary(game);
+    ImGui::TextWrapped("%s", peacePactStatus.c_str());
     ImGui::Text("Leader: %s  |  Election history: %zu",
         game.politics.leadership.officeHolderId.c_str(), game.politics.history.size());
     ImGui::Text("Current term: %llu / %llu months",
@@ -755,9 +800,13 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ApplyCommand(game, {CommandType::Advance, order, leaderIndex}, true);
     }
     ImGui::SameLine();
-    if (!game.finished && ImGui::Button("Sign 6-month peace pact")) {
-        ApplyCommand(game,
-            {CommandType::SignPeacePact, Order::Balanced, 0}, true);
+    if (!game.finished && PeacePactMonthsRemaining(game) == 0) {
+        if (ImGui::Button("Sign 6-month peace pact")) {
+            ApplyCommand(game,
+                {CommandType::SignPeacePact, Order::Balanced, 0}, true);
+        }
+    } else if (PeacePactMonthsRemaining(game) > 0) {
+        ImGui::TextDisabled("Pact renewal becomes available after expiration.");
     }
     if (ImGui::Button("Save")) SaveGame(game, saveStatus);
     ImGui::SameLine();
