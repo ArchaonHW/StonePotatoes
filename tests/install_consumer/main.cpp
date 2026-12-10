@@ -16,6 +16,7 @@
 #include <civilization/economic/CurrencySupply.h>
 #include <civilization/culture/CultureDiffusion.h>
 #include <civilization/culture/CultureFormation.h>
+#include <civilization/culture/CultureSemantics.h>
 #include <civilization/military/MilitaryLogistics.h>
 #include <civilization/military/BattleResolution.h>
 #include <civilization/diplomacy/Diplomacy.h>
@@ -1164,6 +1165,32 @@ int main(int argc, char** argv) {
             rejectedCycle = true;
         }
         if (!rejectedCycle) return 146;
+    }
+
+    // Verify the installed culture semantics API resolves IDs and combines
+    // diffusion with innovation and fading.
+    {
+        using namespace StonePotatoes::Civilization::Culture;
+        CultureSemanticsConfig config;
+        config.categories = {{"custom-tradition"}};
+        config.features = {{"shared-custom", "custom-tradition"}};
+        config.regionIds = {"north", "south"};
+        config.initialIntensityByRegion = {{0.2f}, {0.8f}};
+        config.monthlyInnovationRateByRegion = {{0.5f}, {0.0f}};
+        config.monthlyDecayRateByRegion = {{0.0f}, {0.25f}};
+        config.monthlyAssimilationRateFromRegionToRegion = {
+            {0.0f, 0.25f}, {0.0f, 0.0f}};
+        auto culture = BuildCultureSemanticsModel(config);
+        culture.dynamics.Step();
+        if (culture.FeatureIndex("shared-custom") != 0 ||
+            std::fabs(culture.dynamics.Stock(
+                culture.TraitStockName("north", "shared-custom")) - 0.6f) >
+                1e-6f ||
+            std::fabs(culture.dynamics.Stock(
+                culture.TraitStockName("south", "shared-custom")) - 0.4875f) >
+                1e-6f) {
+            return 148;
+        }
     }
 
     // Verify the installed social mobility model conserves population.

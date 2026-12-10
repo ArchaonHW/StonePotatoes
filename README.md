@@ -426,7 +426,9 @@ The current C++ slice provides `StonePotatoes::Civilization::Economic::SDModel`,
 a discrete stock-flow simulator with events, probes, and history, along with
 installable population (including age cohorts and regional migration), market,
 fiscal, currency, trade and settlement models. It also provides regional
-cultural diffusion and formation, treaty diplomacy, military logistics and
+cultural diffusion and formation with caller-defined semantic feature
+categories (see [`culture-formation-model.md`](docs/culture-formation-model.md)),
+treaty diplomacy, military logistics and
 battle resolution, plus a configurable government-legitimacy model, a
 plurality tally for pre-counted election votes, an explicit leadership
 succession resolver with a caller-configured term clock, and generic electoral,
@@ -439,15 +441,15 @@ supplies technology research points and applies effects (see
 These are composable simulation components, not a complete civilization game.
 Detailed government taxonomies,
 additional election procedures and eligibility policies, diplomacy negotiation AI, tactical combat
-rules, and semantically rich cultural systems remain in progress:
+rules, and more complete cultural semantics remain in progress:
 
 目前 C++ 切片提供 `StonePotatoes::Civilization::Economic::SDModel` 離散存量／流量
 模擬器，以及可安裝的人口（含年齡世代與跨區遷徙）、市場、財政、貨幣、貿易與交易
-結算模型；另有區域文化擴散與形成、條約外交、軍事補給與交戰解析、可配置的政府合法性
+結算模型；另有區域文化擴散、形成與可自訂語意特徵類別（模型說明見 [`culture-formation-model.md`](docs/culture-formation-model.md)）、條約外交、軍事補給與交戰解析、可配置的政府合法性
 模型、預先統計票數或已驗證個別選票的相對多數決點票、領導者繼任與任期時鐘、選舉／世襲／任命政府規則，以及最低年齡與公民資格篩選。點票會拒絕重複投票者、未合資格名單投票者及未登記候選人；選民資料與其他資格政策仍由遊戲提供。
 另有已驗證的資料驅動科技前置樹與確定性研究進度／解鎖回報，以及由遊戲定義分類與遷徙率的社會群體人口流動切片（模型說明見 [`population-models.md`](docs/population-models.md)）；研究點數與效果套用由遊戲負責（見 [`technology-research-model.md`](docs/technology-research-model.md)）。
 這些是可組合的模擬元件，尚非完整文明遊戲；更細緻的政府分類、其他選舉程序與資格政策、外交談判 AI、
-戰術戰鬥規則及具語意的文化系統仍在開發中：
+戰術戰鬥規則及更完整的文化語意系統仍在開發中：
 
 - Population (demographics, birth/death rates, migration)
   人口（人口統計、出生/死亡率、遷移）
