@@ -12,6 +12,7 @@ add_library(StonePotatoesCivilization STATIC
     population/SocialMobility.cpp
     culture/CultureDiffusion.cpp
     culture/CultureFormation.cpp
+    culture/CultureSemantics.cpp
     military/MilitaryLogistics.cpp
     military/BattleResolution.cpp
     diplomacy/Diplomacy.cpp
