@@ -449,7 +449,8 @@ tracks the small interactive 2D turn-based playable demo.
 The build-tree example target `StonePotatoesCivilizationDemo` can be built with
 `cmake --build build --target StonePotatoesCivilizationDemo`. Choose a monthly
 order (balanced supply, harvest investment, grain export, or militia recruitment),
-manage treasury and food reserves, and select a candidate when elections are due.
+manage treasury and food reserves. The demo shows the term countdown and applies
+the selected candidate only when the term ends.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can

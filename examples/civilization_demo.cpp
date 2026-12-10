@@ -276,6 +276,10 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
     return true;
 }
 
+std::uint64_t MonthsUntilElection(const Civ::Politics::ElectionTermState& term) {
+    return term.electionDue ? 0 : term.termLengthMonths - term.monthsServed;
+}
+
 bool ReplayCommands(const std::vector<DemoCommand>& commands,
                     CivilizationGame& restored) {
     if (commands.size() > kMaxSaveCommands) return false;
@@ -440,6 +444,37 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
 }
 
 int RunSmoke(bool expectVictory) {
+    auto electionTerm = Civ::Politics::BeginElectionTerm({kTermMonths});
+    if (MonthsUntilElection(electionTerm) != kTermMonths) return 1;
+    for (int month = 0; month < kTermMonths - 1; ++month) {
+        electionTerm = Civ::Politics::AdvanceElectionTerm(electionTerm, 1);
+    }
+    if (MonthsUntilElection(electionTerm) != 1) {
+        std::fprintf(stderr, "election countdown did not reach the final month\n");
+        return 1;
+    }
+    electionTerm = Civ::Politics::AdvanceElectionTerm(electionTerm, 1);
+    if (!electionTerm.electionDue || MonthsUntilElection(electionTerm) != 0) {
+        std::fprintf(stderr, "election countdown did not report a due election\n");
+        return 1;
+    }
+
+    CivilizationGame chosenSouth;
+    for (int month = 0; month < kTermMonths - 1; ++month) {
+        if (!ApplyCommand(chosenSouth,
+                {CommandType::Advance, Order::Balanced, 0}, false)) return 1;
+        if (chosenSouth.politics.leadership.officeHolderId != "North Assembly") {
+            std::fprintf(stderr, "candidate choice changed leadership before the election\n");
+            return 1;
+        }
+    }
+    if (!ApplyCommand(chosenSouth,
+            {CommandType::Advance, Order::Balanced, 1}, false) ||
+        chosenSouth.politics.leadership.officeHolderId != "South Assembly") {
+        std::fprintf(stderr, "election did not apply the selected candidate at term end\n");
+        return 1;
+    }
+
     ScopedSaveFile smokeSave{
         expectVictory ? "civilization-demo-win-smoke-save.txt"
                       : "civilization-demo-loss-smoke-save.txt"};
@@ -574,6 +609,16 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.treaties.ActiveTreaties().size());
     ImGui::Text("Leader: %s  |  Election history: %zu",
         game.politics.leadership.officeHolderId.c_str(), game.politics.history.size());
+    ImGui::Text("Current term: %llu / %llu months",
+        static_cast<unsigned long long>(game.politics.term.monthsServed),
+        static_cast<unsigned long long>(game.politics.term.termLengthMonths));
+    const auto monthsUntilElection = MonthsUntilElection(game.politics.term);
+    if (monthsUntilElection == 1) {
+        ImGui::TextWrapped("Election resolves on the next Advance; the selected candidate takes office immediately.");
+    } else {
+        ImGui::TextWrapped("Next election in %llu month(s). The selection below applies only at term end.",
+            static_cast<unsigned long long>(monthsUntilElection));
+    }
     ImGui::Separator();
     static const char* orders[] = {
         "Balanced supply", "Fund a harvest", "Send grain south", "Recruit militia"};
@@ -581,7 +626,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     ImGui::Combo("Next month's order", &selectedOrder, orders, IM_ARRAYSIZE(orders));
     order = static_cast<Order>(selectedOrder);
     const char* leaders[] = {"North Assembly", "South Assembly"};
-    ImGui::Combo("Your election choice", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
+    ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished && ImGui::Button("Advance one month")) {
         ApplyCommand(game, {CommandType::Advance, order, leaderIndex}, true);
     }
