@@ -15,3 +15,8 @@ target_link_libraries(StonePotatoesConsumer PRIVATE
     StonePotatoes::Data
 )
 target_compile_features(StonePotatoesConsumer PRIVATE cxx_std_20)
+
+add_executable(StonePotatoesCivilizationScenario civilization_scenario.cpp)
+target_link_libraries(StonePotatoesCivilizationScenario PRIVATE
+    StonePotatoes::Civilization)
+target_compile_features(StonePotatoesCivilizationScenario PRIVATE cxx_std_20)

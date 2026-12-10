@@ -27,6 +27,8 @@ jobs:
         run: cmake --build build -j"$(nproc)"
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Report 10k-agent benchmark
+        run: ./build/tests/StonePotatoesScaleTests --benchmark-only | tee "$GITHUB_STEP_SUMMARY"
       - name: Install (smoke)
         run: cmake --install build --prefix "$RUNNER_TEMP/sp-install"
       - name: Package
@@ -51,6 +53,11 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --timeout 600
+      - name: Report 10k-agent benchmark
+        run: |
+          $report = & "build/tests/Release/StonePotatoesScaleTests.exe" --benchmark-only
+          $report
+          $report | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Install and package
         run: |
           cmake --install build --config Release --prefix "$env:RUNNER_TEMP\sp-install"

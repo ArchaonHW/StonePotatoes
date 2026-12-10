@@ -1,3 +1,7 @@
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+
 // StonePotatoes scale tests — spatial grid, deferred command buffer,
 // and a 10,000-agent stress run through the real NPC pipeline.
 // StonePotatoes 規模測試 — 空間格索引、延遲指令緩衝區，
@@ -11,9 +15,24 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstddef>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#elif defined(__linux__)
+#include <fstream>
+#elif defined(__APPLE__)
+#include <sys/resource.h>
+#endif
 
 using namespace StonePotatoes;
 using namespace StonePotatoes::AI;
@@ -245,8 +264,9 @@ static float NextScatter(float lo, float hi) {
     return lo + (hi - lo) * ((g_Seed >> 33) & 0xFFFFFF) / 16777216.0f;
 }
 
-static void Populate(ECS::World& w, int npcs, int food, float extent) {
-    g_Seed = 88172645463325252ULL;
+static void Populate(ECS::World& w, int npcs, int food, float extent,
+                     uint64_t seed = 88172645463325252ULL) {
+    g_Seed = seed;
     for (int i = 0; i < food; ++i)
         SpawnFood(w, NextScatter(0.0f, extent), NextScatter(0.0f, extent));
     for (int i = 0; i < npcs; ++i) {
@@ -273,6 +293,60 @@ static double RunTicks(ECS::World& w, int ticks, bool parallel,
                std::chrono::steady_clock::now() - t0)
                .count() /
            ticks;
+}
+
+static std::size_t PeakResidentBytes() {
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(),
+            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
+            sizeof(counters))) {
+        return static_cast<std::size_t>(counters.PeakWorkingSetSize);
+    }
+#elif defined(__linux__)
+    std::ifstream status("/proc/self/status");
+    std::string key;
+    std::size_t kib = 0;
+    std::string unit;
+    while (status >> key) {
+        if (key == "VmHWM:") {
+            status >> kib >> unit;
+            return kib * 1024;
+        }
+        std::string rest;
+        std::getline(status, rest);
+    }
+#elif defined(__APPLE__)
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        return static_cast<std::size_t>(usage.ru_maxrss);
+    }
+#endif
+    return 0;
+}
+
+static const char* BenchmarkPlatform() {
+#if defined(_WIN32)
+    return "windows-x64";
+#elif defined(__linux__)
+    return "linux";
+#elif defined(__APPLE__)
+    return "macos";
+#else
+    return "unknown";
+#endif
+}
+
+static const char* BenchmarkCompiler() {
+#if defined(_MSC_VER)
+    return "MSVC";
+#elif defined(__clang__)
+    return "Clang";
+#elif defined(__GNUC__)
+    return "GCC";
+#else
+    return "unknown";
+#endif
 }
 
 // Correctness + determinism at 1,000 agents: sequential and parallel
@@ -307,14 +381,22 @@ void TestScale1k() {
 // 壓力測試：一萬 NPC + 一萬食物。格子感知須把每 tick 成本壓住
 // （原本為 O(10k × 20k) = 2 億次距離判定）。
 void TestScale10k() {
+    constexpr std::uint64_t seed = 88172645463325252ULL;
     auto w = MakeNpcWorld();
-    Populate(*w, 10000, 10000, 800.0f);
+    Populate(*w, 10000, 10000, 800.0f, seed);
     int eaten = 0;
     w->GetEventBus().Subscribe<FoodEatenEvent>(
         [&](const FoodEatenEvent&) { ++eaten; });
 
     const double ms = RunTicks(*w, 10, false, nullptr);
-    std::printf("  [scale10k] %.2f ms/tick  eaten=%d\n", ms, eaten);
+    const std::size_t peakBytes = PeakResidentBytes();
+    std::printf("BENCHMARK name=npc_spatial_grid platform=%s compiler=%s build=%s "
+                "agents=10000 food=10000 seed=%llu ticks=10 "
+                "elapsed_ms=%.3f ms_per_tick=%.3f peak_working_set_mib=%.2f eaten=%d\n",
+                BenchmarkPlatform(), BenchmarkCompiler(),
+                STONEPOTATOES_BUILD_CONFIG,
+                static_cast<unsigned long long>(seed), ms * 10.0, ms,
+                static_cast<double>(peakBytes) / (1024.0 * 1024.0), eaten);
 
     // Correctness: agents did perceive and consume streamed-in-range food.
     int withMemory = 0;
@@ -327,10 +409,15 @@ void TestScale10k() {
     // CPU; the old O(N×M) scan was ~seconds. Generous bound → guards
     // against regression, not micro-benchmarks.
     CHECK(ms < 2000.0);
+    CHECK(peakBytes > 0 && peakBytes < 512ULL * 1024ULL * 1024ULL);
     w->Shutdown();
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--benchmark-only") {
+        TestScale10k();
+        return g_Failed == 0 ? 0 : 1;
+    }
     std::printf("=== StonePotatoes Scale Tests ===\n");
 
     TestGridQuery();

@@ -49,3 +49,13 @@ execute_process(
 if(NOT _run_result EQUAL 0)
     message(FATAL_ERROR "Running the installed-package consumer failed (${_run_result})")
 endif()
+
+if(SP_MULTI_CONFIG)
+    set(_scenario_exe "${_consumer_build}/${SP_CONFIG}/StonePotatoesCivilizationScenario${CMAKE_EXECUTABLE_SUFFIX}")
+else()
+    set(_scenario_exe "${_consumer_build}/StonePotatoesCivilizationScenario${CMAKE_EXECUTABLE_SUFFIX}")
+endif()
+execute_process(COMMAND "${_scenario_exe}" RESULT_VARIABLE _scenario_result)
+if(NOT _scenario_result EQUAL 0)
+    message(FATAL_ERROR "Running the installed civilization scenario failed (${_scenario_result})")
+endif()
