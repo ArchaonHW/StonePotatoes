@@ -457,9 +457,14 @@ After each election, the event log and demo panel show the winner and vote count
 The diplomacy panel shows the peace pact's remaining months and makes renewal
 available after it expires. An active non-aggression pact blocks the demo's
 Declare War action; after it expires, war state is recorded and replayable.
-The opening battle uses the existing deterministic battle resolver and shows
-rounds, casualties, and survivors; its one-time losses are deducted from the
-military logistics stocks on the next Advance. Later battles are not simulated.
+Declaring war starts a deterministic engagement with one simultaneous volley;
+each later monthly Advance resolves one more volley while both battlefield
+forces survive. The demo reports cumulative losses, remaining forces, and
+whether the engagement continues. Each volley queues one-time casualty events
+that are deducted from military logistics stocks on the next Advance alongside
+recruitment and attrition. Replaying the seed and command log rebuilds the same
+battle state; unit classes, reinforcements, tactical choices, and multiple
+fronts are not modeled.
 New war actions use save format v2, while existing v1 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the

@@ -99,6 +99,7 @@ struct CivilizationGame {
     bool won = false;
     bool atWar = false;
     bool battleResolved = false;
+    bool battleOngoing = false;
     Civ::Military::BattleResult openingBattle;
     std::vector<std::string> history;
     std::vector<std::string> events;
@@ -191,6 +192,57 @@ struct CivilizationGame {
         return culture.Stock(Civ::Culture::CultureTraitStockName(region, 0));
     }
 
+    void ResolveBattleRound() {
+        if (!battleOngoing) return;
+        Civ::Military::EngagementConfig engagement;
+        engagement.attackerUnits = openingBattle.survivingAttackers;
+        engagement.defenderUnits = openingBattle.survivingDefenders;
+        engagement.attackerDamagePerUnit = 0.12f;
+        engagement.defenderDamagePerUnit = 0.10f;
+        engagement.attackerDurability = 4.0f;
+        engagement.defenderDurability = 4.0f;
+        const auto volley = Civ::Military::ResolveEngagement(engagement);
+        openingBattle.attackerLosses += volley.attackerLosses;
+        openingBattle.defenderLosses += volley.defenderLosses;
+        openingBattle.survivingAttackers = volley.survivingAttackers;
+        openingBattle.survivingDefenders = volley.survivingDefenders;
+        ++openingBattle.roundsCompleted;
+        northArmy.AddEvent(northArmy.Month(),
+            Civ::Military::MilitaryTroopStockName(), -volley.attackerLosses);
+        southArmy.AddEvent(southArmy.Month(),
+            Civ::Military::MilitaryTroopStockName(), -volley.defenderLosses);
+
+        std::ostringstream event;
+        event << "Battle round " << openingBattle.roundsCompleted
+              << ": Northland lost " << std::fixed << std::setprecision(1)
+              << volley.attackerLosses << " troops; Southbank lost "
+              << volley.defenderLosses
+              << ". Casualties apply on the next monthly Advance.";
+        events.push_back(event.str());
+        if (openingBattle.survivingAttackers <= 0.0f ||
+            openingBattle.survivingDefenders <= 0.0f) {
+            battleOngoing = false;
+            atWar = false;
+            events.push_back(openingBattle.survivingAttackers > 0.0f
+                ? "Northland won the engagement; the war has ended."
+                : "Southbank won the engagement; the war has ended.");
+        }
+    }
+
+    void StartBattle() {
+        openingBattle = {};
+        openingBattle.survivingAttackers = Troops(0);
+        openingBattle.survivingDefenders = Troops(1);
+        battleResolved = true;
+        battleOngoing = openingBattle.survivingAttackers > 0.0f &&
+                        openingBattle.survivingDefenders > 0.0f;
+        if (battleOngoing) ResolveBattleRound();
+        else {
+            atWar = false;
+            events.push_back("No engagement: one side has no troops available.");
+        }
+    }
+
     void Advance(Order order, const std::string& nextLeader) {
         if (finished) return;
         const auto productionNorth = Civ::Economic::TradeProductionParameterName(0);
@@ -219,6 +271,7 @@ struct CivilizationGame {
         diplomacy.Step();
         northArmy.Step();
         southArmy.Step();
+        ResolveBattleRound();
 
         politics.term = Civ::Politics::AdvanceElectionTerm(politics.term, 1);
         if (politics.term.electionDue) {
@@ -290,23 +343,9 @@ std::string BattleReportSummary(const CivilizationGame& game) {
 }
 
 void ResolveOpeningBattle(CivilizationGame& game) {
-    Civ::Military::EngagementConfig engagement;
-    engagement.attackerUnits = game.Troops(0);
-    engagement.defenderUnits = game.Troops(1);
-    engagement.attackerDamagePerUnit = 0.12f;
-    engagement.defenderDamagePerUnit = 0.10f;
-    engagement.attackerDurability = 4.0f;
-    engagement.defenderDurability = 4.0f;
-    game.openingBattle = Civ::Military::ResolveBattle(engagement, 6);
-    game.battleResolved = true;
-    game.northArmy.AddEvent(game.northArmy.Month(),
-        Civ::Military::MilitaryTroopStockName(),
-        -game.openingBattle.attackerLosses);
-    game.southArmy.AddEvent(game.southArmy.Month(),
-        Civ::Military::MilitaryTroopStockName(),
-        -game.openingBattle.defenderLosses);
+    game.StartBattle();
     game.events.push_back(BattleReportSummary(game) +
-                          " Casualties will be applied on the next monthly advance.");
+                          " One volley resolved; losses apply on the next monthly Advance.");
 }
 
 bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
@@ -583,7 +622,7 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.politics.term.monthsPastDue << ':'
           << game.politics.term.electionDue << ':'
           << game.treaties.ActiveTreaties().size() << ':' << game.atWar << ':'
-          << game.battleResolved;
+          << game.battleResolved << ':' << game.battleOngoing;
     if (game.battleResolved) {
         final << ':' << game.openingBattle.attackerLosses << ':'
               << game.openingBattle.defenderLosses << ':'
@@ -865,12 +904,15 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.treaties.ActiveTreaties().size());
     const auto peacePactStatus = PeacePactSummary(game);
     ImGui::TextWrapped("%s", peacePactStatus.c_str());
-    if (game.atWar) {
-        ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
-                           "War declared against Southbank.");
+    if (game.battleResolved) {
+        if (game.atWar) {
+            ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
+                               "War declared against Southbank.");
+        }
         const auto battleReport = BattleReportSummary(game);
-        ImGui::TextWrapped("%s Casualties apply on the next Advance.",
-                           battleReport.c_str());
+        ImGui::TextWrapped("%s %s; casualties apply on the next Advance.",
+            battleReport.c_str(), game.battleOngoing ? "Engagement ongoing"
+                                                     : "Engagement concluded");
     }
     ImGui::Text("Leader: %s  |  Election history: %zu",
         game.politics.leadership.officeHolderId.c_str(), game.politics.history.size());
@@ -930,7 +972,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     } else if (!game.atWar && !game.treaties.CanDeclareWar(0, 1)) {
         ImGui::TextDisabled("The active non-aggression pact blocks war.");
     } else if (game.atWar) {
-        ImGui::TextDisabled("The opening battle was resolved; further battles are outside this demo slice.");
+        ImGui::TextDisabled("The engagement continues one volley per monthly Advance.");
     } else if (game.finished) {
         ImGui::TextDisabled("The scenario is complete; no further war actions are available.");
     }
