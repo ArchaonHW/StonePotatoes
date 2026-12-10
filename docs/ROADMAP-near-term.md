@@ -21,7 +21,7 @@
 
 ### Issue #13 現況與範圍
 
-Phase 7 的人口、經濟、文化、外交、軍事與政治仍是可組合 API 切片，尚非完整文明遊戲。安裝後 consumer 可執行 12 個月的確定性雙文明／雙區域情境，逐月記錄居民、庫存、貨幣、部隊、文化、關係、條約與領袖狀態，並以相同 seed 重播比對。這是 headless 驗收情境，**不是可玩的整合 demo**。CI 另量測 10,000 NPC + 10,000 food 的 10-tick spatial-grid benchmark；保守自動預算為 2,000 ms/tick 與 512 MiB peak working set，CI summary 記錄實際平台、編譯組態、耗時與記憶體。Issue #13 持續追蹤更完整的遊戲整合與文明規則。
+Phase 7 的人口、經濟、文化、外交、軍事與政治仍是可組合 API 切片，尚非完整文明遊戲。安裝後 consumer 可執行 12 個月的確定性雙文明／雙區域情境，逐月記錄居民、庫存、貨幣、部隊、文化、關係、條約與領袖狀態，並以相同 seed 重播比對。這是 headless 驗收情境，**不是可玩的整合 demo**。CI 的 10,000 NPC + 10,000 food、10-tick spatial-grid benchmark（seed `88172645463325252`）初始實測：Ubuntu 24.04/GCC Release 為 5.846 ms/tick、14.73 MiB peak working set；Windows x64/MSVC Release 為 8.703 ms/tick、14.87 MiB。自動預算為 2,000 ms/tick 與 512 MiB；CI summary 每次記錄實際環境與結果。Issue #13 持續追蹤更完整的遊戲整合與文明規則。
 
 ## 1. 里程碑
 

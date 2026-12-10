@@ -1198,8 +1198,8 @@ See [ROADMAP.md](ROADMAP.md) for the complete technical roadmap.
 
 ### Measured Performance | 測量效能
 
-The CI suite now records a reproducible 10,000-NPC + 10,000-food spatial-grid benchmark over 10 ticks. Its guardrails are 2,000 ms/tick and 512 MiB peak working set; the CI run records platform, compiler, build configuration, seed, elapsed time, and memory.
-CI 會記錄可重現的一萬 NPC + 一萬食物空間格基準，每次執行 10 ticks。自動預算為每 tick 2,000 ms 與 peak working set 512 MiB；CI 會記錄平台、編譯器、組態、seed、時間和記憶體。
+The CI suite records a reproducible 10,000-NPC + 10,000-food spatial-grid benchmark over 10 ticks (seed `88172645463325252`). On GitHub-hosted runners, the initial measurements were Ubuntu 24.04/GCC Release at **5.846 ms/tick and 14.73 MiB peak working set**, and Windows x64/MSVC Release at **8.703 ms/tick and 14.87 MiB**. Guardrails are 2,000 ms/tick and 512 MiB; each CI run reports its own platform, compiler, configuration, seed, elapsed time, and memory, so these numbers are reference measurements rather than portable performance promises.
+CI 會記錄可重現的一萬 NPC + 一萬食物空間格基準（seed `88172645463325252`，10 ticks）。GitHub runner 初始測量值：Ubuntu 24.04/GCC Release 為 **5.846 ms/tick、14.73 MiB peak working set**；Windows x64/MSVC Release 為 **8.703 ms/tick、14.87 MiB**。自動預算為每 tick 2,000 ms 與 512 MiB；每次 CI 會回報自己的平台、編譯器、組態、seed、時間和記憶體，因此這些數值是參考基準，不是跨環境效能保證。
 
 ---
 
