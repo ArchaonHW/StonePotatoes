@@ -19,6 +19,7 @@ add_library(StonePotatoesCivilization STATIC
     politics/PluralityElection.cpp
     politics/LeadershipSuccession.cpp
     politics/ElectionTerm.cpp
+    politics/ElectionCycle.cpp
     politics/GovernmentForm.cpp
     politics/VoterEligibility.cpp
     politics/CandidateEligibility.cpp

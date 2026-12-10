@@ -97,3 +97,55 @@ if (term.electionDue) {
     term = BeginElectionTerm({48});
 }
 ```
+
+## Complete electoral cycle
+
+`CompleteElectionCycle` connects the installed government-form, ballot tally,
+succession, and term-clock APIs for one due electoral term. The game still owns
+the candidate and eligible-voter rosters, how ballots are collected, and when
+the election is scheduled. The API currently supports plurality elections.
+Invalid or duplicate IDs, ineligible voters, undeclared candidates, a
+non-electoral form, a term that is not due, or a term length that disagrees
+with the government configuration are rejected with `std::invalid_argument`.
+
+For a first-round tie, `ElectionTieBehavior::Runoff` returns
+`RunoffRequired` and the tied candidate IDs without changing state. Submit the
+same first-round inputs again with `runoffBallots`; the runoff is restricted to
+those tied candidates and the original eligible voter roster. A tie in the
+runoff remains unresolved and leaves leadership and the due term clock intact
+for caller policy. `ElectionTieBehavior::Unresolved` skips the runoff and
+records the tie for caller handling. In either final outcome the record keeps
+the first-round tally and, when present, the runoff tally. A winner advances
+succession once and starts the next configured term.
+
+```cpp
+ElectionCycleState state;
+state.leadership = {"incumbent", 2};
+state.term = AdvanceElectionTerm(BeginElectionTerm({12}), 12);
+
+ElectionCycleRequest request;
+request.config.government = {GovernmentForm::Electoral, 12};
+request.config.tieBehavior = ElectionTieBehavior::Runoff;
+request.candidateIds = {"north", "south"};
+request.eligibleVoterIds = {"voter-a", "voter-b", "voter-c", "voter-d"};
+request.firstRoundBallots = {{"voter-a", "north"}, {"voter-b", "north"},
+                             {"voter-c", "south"}, {"voter-d", "south"}};
+
+auto result = CompleteElectionCycle(state, request);
+if (result.status == ElectionCycleStatus::RunoffRequired) {
+    request.runoffBallots = std::vector<ElectionBallot>{
+        {"voter-a", "north"}, {"voter-b", "north"},
+        {"voter-c", "south"}, {"voter-d", "north"}};
+    result = CompleteElectionCycle(state, request);
+}
+if (result.status == ElectionCycleStatus::Completed) {
+    state = result.state; // Persist this state, including history.
+}
+```
+
+`ElectionCycleState::history` is caller-owned save data. Each completed cycle
+stores both round results and the final outcome; the caller should persist it
+with the civilization state. The helper does not persist data, produce
+ballots, decide who may run or vote, or implement ranked-choice/approval
+methods. An unresolved tie intentionally leaves the due clock unchanged so
+the game can apply its own rule before starting a new term.
