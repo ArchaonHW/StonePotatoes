@@ -599,7 +599,11 @@ bool DeserializeCommands(const std::string& text,
             int order = -1;
             int leader = -1;
             int stance = static_cast<int>(BattleStance::Balanced);
-            if ((fields.size() != 3 && fields.size() != 4) ||
+            const bool validFieldCount = version == 3
+                ? fields.size() == 4
+                : version == 2 ? fields.size() == 3
+                               : fields.size() == 3 || fields.size() == 4;
+            if (!validFieldCount ||
                 !ParseInteger(fields[1], order) ||
                 !ParseInteger(fields[2], leader) ||
                 (fields.size() == 4 && !ParseInteger(fields[3], stance)) ||
@@ -617,7 +621,8 @@ bool DeserializeCommands(const std::string& text,
             parsed.push_back({CommandType::SignPeacePact,
                               Order::Balanced, 0});
         } else if (fields[0] == "W" && version >= 2 &&
-                   (fields.size() == 1 || fields.size() == 2)) {
+                   (version == 3 ? (fields.size() == 1 || fields.size() == 2)
+                                 : fields.size() == 1)) {
             int stance = static_cast<int>(BattleStance::Balanced);
             if (fields.size() == 2 &&
                 (!ParseInteger(fields[1], stance) ||
