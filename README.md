@@ -455,7 +455,10 @@ one-month model projection shows the selected order's expected population, grain
 treasury, and troop changes for both regions without changing the current game.
 After each election, the event log and demo panel show the winner and vote count.
 The diplomacy panel shows the peace pact's remaining months and makes renewal
-available after it expires.
+available after it expires. An active non-aggression pact blocks the demo's
+Declare War action; after it expires, war state is recorded and replayable.
+Battle resolution remains outside this playable slice. New war actions use save
+format v2, while existing v1 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can
