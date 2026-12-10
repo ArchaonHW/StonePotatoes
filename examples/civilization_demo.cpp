@@ -33,6 +33,7 @@ namespace {
 constexpr std::uint32_t kSeed = 0x5eed142U;
 constexpr int kTermMonths = 4;
 constexpr int kGameMonths = 12;
+constexpr int kSaveFormatVersion = 2;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
 constexpr const char* kSavePath = "riverlands-save.txt";
@@ -47,6 +48,7 @@ enum class Order {
 enum class CommandType {
     Advance,
     SignPeacePact,
+    DeclareWar,
 };
 
 struct DemoCommand {
@@ -93,6 +95,7 @@ struct CivilizationGame {
     int lowFoodMonths = 0;
     bool finished = false;
     bool won = false;
+    bool atWar = false;
     std::vector<std::string> history;
     std::vector<std::string> events;
     std::vector<DemoCommand> commands;
@@ -274,10 +277,15 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
                   bool record) {
     if (game.finished) return false;
     if (command.type == CommandType::SignPeacePact) {
+        if (game.atWar) return false;
         const bool signedPact = game.treaties.Sign(
             Civ::Diplomacy::TreatyType::NonAggressionPact, 0, 1, 6);
         game.events.push_back(signedPact ? "A new peace pact was signed."
                                          : "A peace pact is already active.");
+    } else if (command.type == CommandType::DeclareWar) {
+        if (game.atWar || !game.treaties.CanDeclareWar(0, 1)) return false;
+        game.atWar = true;
+        game.events.push_back("War declared against Southbank.");
     } else if (command.type == CommandType::Advance) {
         const int order = static_cast<int>(command.order);
         if (order < static_cast<int>(Order::Balanced) ||
@@ -335,6 +343,9 @@ std::uint32_t PeacePactMonthsRemaining(const CivilizationGame& game) {
 }
 
 std::string PeacePactSummary(const CivilizationGame& game) {
+    if (game.atWar) {
+        return "War is active; a new non-aggression pact cannot be signed in this demo.";
+    }
     const auto monthsRemaining = PeacePactMonthsRemaining(game);
     if (monthsRemaining > 0) {
         return std::string("Peace pact active: ") +
@@ -390,14 +401,16 @@ bool ReplayCommands(const std::vector<DemoCommand>& commands,
 
 std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
     std::ostringstream output;
-    output << "STONEPOTATOES_RIVERLANDS\n1\n" << kSeed << '\n'
+    output << "STONEPOTATOES_RIVERLANDS\n" << kSaveFormatVersion << '\n' << kSeed << '\n'
            << commands.size() << '\n';
     for (const auto& command : commands) {
         if (command.type == CommandType::Advance) {
             output << "A " << static_cast<int>(command.order) << ' '
                    << command.leaderIndex << '\n';
-        } else {
+        } else if (command.type == CommandType::SignPeacePact) {
             output << "P\n";
+        } else {
+            output << "W\n";
         }
     }
     return output.str();
@@ -412,7 +425,8 @@ bool DeserializeCommands(const std::string& text,
     std::uint32_t seed = 0;
     std::size_t count = 0;
     if (!(input >> magic >> version >> seed >> count) ||
-        magic != "STONEPOTATOES_RIVERLANDS" || version != 1 ||
+        magic != "STONEPOTATOES_RIVERLANDS" ||
+        (version != 1 && version != kSaveFormatVersion) ||
         seed != kSeed || count > kMaxSaveCommands) {
         return false;
     }
@@ -433,6 +447,9 @@ bool DeserializeCommands(const std::string& text,
                               static_cast<Order>(order), leader});
         } else if (type == 'P') {
             parsed.push_back({CommandType::SignPeacePact,
+                              Order::Balanced, 0});
+        } else if (type == 'W' && version >= 2) {
+            parsed.push_back({CommandType::DeclareWar,
                               Order::Balanced, 0});
         } else {
             return false;
@@ -528,7 +545,7 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.politics.term.monthsServed << ':'
           << game.politics.term.monthsPastDue << ':'
           << game.politics.term.electionDue << ':'
-          << game.treaties.ActiveTreaties().size();
+          << game.treaties.ActiveTreaties().size() << ':' << game.atWar;
     for (const auto& treaty : game.treaties.ActiveTreaties()) {
         final << ':' << treaty.factionA << ':' << treaty.factionB << ':'
               << static_cast<int>(treaty.type) << ':' << treaty.monthsRemaining;
@@ -564,6 +581,38 @@ int RunSmoke(bool expectVictory) {
             {CommandType::SignPeacePact, Order::Balanced, 0}, false) ||
         PeacePactMonthsRemaining(treatyGame) != 6) {
         std::fprintf(stderr, "expired peace pact could not be renewed\n");
+        return 1;
+    }
+
+    CivilizationGame warGame;
+    const auto protectedState = DescribeGame(warGame);
+    if (ApplyCommand(warGame,
+            {CommandType::DeclareWar, Order::Balanced, 0}, true) ||
+        DescribeGame(warGame) != protectedState || !warGame.commands.empty()) {
+        std::fprintf(stderr, "active peace pact did not block war without side effects\n");
+        return 1;
+    }
+    for (int month = 0; month < 6; ++month) {
+        if (!ApplyCommand(warGame,
+                {CommandType::Advance, Order::Balanced, 0}, true)) return 1;
+    }
+    if (PeacePactMonthsRemaining(warGame) != 0 ||
+        !ApplyCommand(warGame,
+            {CommandType::DeclareWar, Order::Balanced, 0}, true) ||
+        !warGame.atWar || warGame.events.back() !=
+            "War declared against Southbank.") {
+        std::fprintf(stderr, "war declaration did not unlock after pact expiration\n");
+        return 1;
+    }
+    if (ApplyCommand(warGame,
+            {CommandType::SignPeacePact, Order::Balanced, 0}, true)) {
+        std::fprintf(stderr, "peace pact was signed while war was active\n");
+        return 1;
+    }
+    CivilizationGame restoredWar;
+    if (!RestoreFromText(SerializeCommands(warGame.commands), restoredWar) ||
+        DescribeGame(restoredWar) != DescribeGame(warGame)) {
+        std::fprintf(stderr, "saved war declaration did not replay correctly\n");
         return 1;
     }
 
@@ -655,6 +704,17 @@ int RunSmoke(bool expectVictory) {
         !LoadGame(restored, saveStatus, smokeSave.path.c_str()) ||
         DescribeGame(original) != DescribeGame(restored)) {
         std::fprintf(stderr, "civilization demo disk save/replay did not restore the same state\n");
+        return 3;
+    }
+    std::string legacySave = save;
+    const auto legacyVersionStart = legacySave.find('\n') + 1;
+    const auto legacyVersionEnd = legacySave.find('\n', legacyVersionStart);
+    legacySave.replace(legacyVersionStart,
+                       legacyVersionEnd - legacyVersionStart, "1");
+    CivilizationGame restoredLegacy;
+    if (!RestoreFromText(legacySave, restoredLegacy) ||
+        DescribeGame(original) != DescribeGame(restoredLegacy)) {
+        std::fprintf(stderr, "version 1 save compatibility was lost\n");
         return 3;
     }
 
@@ -760,6 +820,10 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.treaties.ActiveTreaties().size());
     const auto peacePactStatus = PeacePactSummary(game);
     ImGui::TextWrapped("%s", peacePactStatus.c_str());
+    if (game.atWar) {
+        ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
+                           "War declared against Southbank.");
+    }
     ImGui::Text("Leader: %s  |  Election history: %zu",
         game.politics.leadership.officeHolderId.c_str(), game.politics.history.size());
     ImGui::Text("Current term: %llu / %llu months",
@@ -807,6 +871,17 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         }
     } else if (PeacePactMonthsRemaining(game) > 0) {
         ImGui::TextDisabled("Pact renewal becomes available after expiration.");
+    }
+    if (!game.finished && !game.atWar &&
+        game.treaties.CanDeclareWar(0, 1)) {
+        if (ImGui::Button("Declare war on Southbank")) {
+            ApplyCommand(game,
+                {CommandType::DeclareWar, Order::Balanced, 0}, true);
+        }
+    } else if (!game.atWar) {
+        ImGui::TextDisabled("The active non-aggression pact blocks war.");
+    } else {
+        ImGui::TextDisabled("Combat resolution is outside this demo slice.");
     }
     if (ImGui::Button("Save")) SaveGame(game, saveStatus);
     ImGui::SameLine();
