@@ -117,6 +117,15 @@ target_link_libraries(StonePotatoesPortedUtilsTests
 )
 
 add_test(NAME ported_utils_unit COMMAND StonePotatoesPortedUtilsTests)
+
+add_executable(StonePotatoesTechnologyResearchTests
+    unit/test_technology_research.cpp)
+target_include_directories(StonePotatoesTechnologyResearchTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(StonePotatoesTechnologyResearchTests PRIVATE
+    StonePotatoesCivilization)
+add_test(NAME civilization_technology_research_unit
+    COMMAND StonePotatoesTechnologyResearchTests)
 # No GPU / no loader → exit 77 → ctest reports Skipped (not Failed/Passed).
 # 無 GPU / loader 時回傳 77，ctest 顯示為 Skipped。
 set_tests_properties(vulkan_unit PROPERTIES SKIP_RETURN_CODE 77)

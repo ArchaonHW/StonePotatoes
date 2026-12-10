@@ -10,6 +10,7 @@
 #include <civilization/politics/GovernmentForm.h>
 #include <civilization/politics/VoterEligibility.h>
 #include <civilization/politics/CandidateEligibility.h>
+#include <civilization/technology/TechnologyResearch.h>
 #include <civilization/economic/TradeNetwork.h>
 #include <civilization/economic/MarketSettlement.h>
 #include <civilization/economic/CurrencySupply.h>
@@ -1120,6 +1121,48 @@ int main(int argc, char** argv) {
             !election.state.history.back().runoff.has_value()) {
             return 142;
         }
+    }
+
+    // Verify the installed technology API enforces costs and prerequisites.
+    {
+        using namespace StonePotatoes::Civilization::Technology;
+        const auto tree = BuildTechnologyTree({
+            {"agriculture", 4.0, {}, {"crop-yield"}},
+            {"irrigation", 3.0, {"agriculture"}, {"irrigation-building"}},
+        });
+        auto state = BeginTechnologyResearch(tree);
+        auto update = AdvanceTechnologyResearch(
+            tree, state, {{"agriculture", 2.0}});
+        if (update.state.progressByTechnology.at("agriculture") != 2.0 ||
+            !update.state.unlockedTechnologyIds.empty() ||
+            !update.newlyUnlockedTechnologyIds.empty()) {
+            return 143;
+        }
+        update = AdvanceTechnologyResearch(
+            tree, update.state, {{"agriculture", 2.0}});
+        if (!update.state.unlockedTechnologyIds.count("agriculture") ||
+            update.newlyUnlockedTechnologyIds !=
+                std::vector<std::string>{"agriculture"}) {
+            return 144;
+        }
+        update = AdvanceTechnologyResearch(
+            tree, update.state, {{"irrigation", 3.0}});
+        if (!update.state.unlockedTechnologyIds.count("irrigation") ||
+            update.newlyUnlockedTechnologyIds !=
+                std::vector<std::string>{"irrigation"}) {
+            return 145;
+        }
+
+        bool rejectedCycle = false;
+        try {
+            (void)BuildTechnologyTree({
+                {"cycle-a", 1.0, {"cycle-b"}, {}},
+                {"cycle-b", 1.0, {"cycle-a"}, {}},
+            });
+        } catch (const std::invalid_argument&) {
+            rejectedCycle = true;
+        }
+        if (!rejectedCycle) return 146;
     }
 
     // Verify the installed military model applies shortages to troop stocks.
