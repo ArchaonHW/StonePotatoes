@@ -18,7 +18,8 @@
 | 文明 demo 政策影響預覽（Issue #152） | `examples/civilization_demo.cpp` | 複製目前模型狀態預演下次推進，顯示兩區人口、糧食、國庫與兵力變化；Smoke 驗證不改正式狀態且預估與實際結果一致 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 和平條約狀態（Issue #154） | `examples/civilization_demo.cpp` | 顯示和平條約剩餘月數；活躍期間停用簽署，過期後可重新簽署；Smoke 驗證倒數、到期與續簽 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 條約宣戰閘門（Issue #156） | `examples/civilization_demo.cpp` | 有效不侵犯條約會阻止宣戰，過期後可記錄並重播戰爭狀態；存檔 v2 保留 v1 讀取相容；首次戰鬥報告見 Issue #158 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
-| 文明 demo 首場戰鬥報告（Issue #158） | `examples/civilization_demo.cpp` | 宣戰時呼叫 `ResolveBattle`，顯示回合數、傷亡與存活數並可確定性重播；報告不修改軍事後勤存量，後續戰鬥未模擬 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 首場戰鬥報告（Issue #158） | `examples/civilization_demo.cpp` | 宣戰時呼叫 `ResolveBattle`，顯示回合數、傷亡與存活數並可確定性重播；一次性傷亡於下一次 Advance 扣減軍事後勤存量，後續戰鬥未模擬 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 套用戰鬥傷亡（Issue #160） | `examples/civilization_demo.cpp` | 以 `SDModel::AddEvent` 安排一次性兵力損失，於下一回合與正常招募、損耗合併結算；重播宣戰指令可重建待結算事件 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |
