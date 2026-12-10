@@ -55,6 +55,19 @@ struct DemoCommand {
     int leaderIndex = 0;
 };
 
+struct RegionMonthlyProjection {
+    float population = 0.0f;
+    float grain = 0.0f;
+    float treasury = 0.0f;
+    float troops = 0.0f;
+};
+
+struct MonthlyProjection {
+    RegionMonthlyProjection regions[2];
+    bool endsGame = false;
+    bool wins = false;
+};
+
 const char* OrderName(Order order) {
     switch (order) {
     case Order::Balanced: return "Balanced supply";
@@ -311,6 +324,38 @@ std::string LatestElectionSummary(const CivilizationGame& game) {
         game.politics.history.back().finalResult);
 }
 
+MonthlyProjection PreviewNextMonth(const CivilizationGame& game, Order order,
+                                   int leaderIndex) {
+    MonthlyProjection projection;
+    CivilizationGame projected = game;
+    if (projected.finished) {
+        projection.endsGame = true;
+        projection.wins = projected.won;
+        return projection;
+    }
+    const char* leaders[] = {"North Assembly", "South Assembly"};
+    const int safeLeaderIndex = leaderIndex == 1 ? 1 : 0;
+    const float populationBefore[] = {game.Population(0), game.Population(1)};
+    const float grainBefore[] = {game.Stock(0), game.Stock(1)};
+    const float treasuryBefore[] = {game.Treasury(0), game.Treasury(1)};
+    const float troopsBefore[] = {game.Troops(0), game.Troops(1)};
+    projected.Advance(order, leaders[safeLeaderIndex]);
+    for (std::size_t region = 0; region < 2; ++region) {
+        projection.regions[region] = {
+            projected.Population(region) - populationBefore[region],
+            projected.Stock(region) - grainBefore[region],
+            projected.Treasury(region) - treasuryBefore[region],
+            projected.Troops(region) - troopsBefore[region]};
+    }
+    projection.endsGame = projected.finished;
+    projection.wins = projected.won;
+    return projection;
+}
+
+bool NearlyEqual(float lhs, float rhs) {
+    return std::fabs(lhs - rhs) < 0.0001f;
+}
+
 bool ReplayCommands(const std::vector<DemoCommand>& commands,
                     CivilizationGame& restored) {
     if (commands.size() > kMaxSaveCommands) return false;
@@ -479,6 +524,26 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
 }
 
 int RunSmoke(bool expectVictory) {
+    CivilizationGame projectionSource;
+    const auto sourceBefore = DescribeGame(projectionSource);
+    const auto projection = PreviewNextMonth(projectionSource, Order::Harvest, 0);
+    if (DescribeGame(projectionSource) != sourceBefore) {
+        std::fprintf(stderr, "monthly preview changed the active civilization game\n");
+        return 1;
+    }
+    CivilizationGame projectedActual = projectionSource;
+    projectedActual.Advance(Order::Harvest, "North Assembly");
+    for (std::size_t region = 0; region < 2; ++region) {
+        const auto& delta = projection.regions[region];
+        if (!NearlyEqual(projectedActual.Population(region) - projectionSource.Population(region), delta.population) ||
+            !NearlyEqual(projectedActual.Stock(region) - projectionSource.Stock(region), delta.grain) ||
+            !NearlyEqual(projectedActual.Treasury(region) - projectionSource.Treasury(region), delta.treasury) ||
+            !NearlyEqual(projectedActual.Troops(region) - projectionSource.Troops(region), delta.troops)) {
+            std::fprintf(stderr, "monthly preview did not match the next policy result\n");
+            return 1;
+        }
+    }
+
     auto electionTerm = Civ::Politics::BeginElectionTerm({kTermMonths});
     if (MonthsUntilElection(electionTerm) != kTermMonths) return 1;
     for (int month = 0; month < kTermMonths - 1; ++month) {
@@ -672,6 +737,20 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     order = static_cast<Order>(selectedOrder);
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
+    if (!game.finished) {
+        const auto projection = PreviewNextMonth(game, order, leaderIndex);
+        ImGui::TextWrapped("Next Advance projection (model estimate; does not change the game):");
+        ImGui::Text("Northland Δ population %+.1f, grain %+.1f, treasury %+.1f, troops %+.1f",
+            projection.regions[0].population, projection.regions[0].grain,
+            projection.regions[0].treasury, projection.regions[0].troops);
+        ImGui::Text("Southbank Δ population %+.1f, grain %+.1f, treasury %+.1f, troops %+.1f",
+            projection.regions[1].population, projection.regions[1].grain,
+            projection.regions[1].treasury, projection.regions[1].troops);
+        if (projection.endsGame) {
+            ImGui::TextWrapped("This advance ends the game: %s.",
+                projection.wins ? "victory" : "defeat");
+        }
+    }
     if (!game.finished && ImGui::Button("Advance one month")) {
         ApplyCommand(game, {CommandType::Advance, order, leaderIndex}, true);
     }
