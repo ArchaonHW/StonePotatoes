@@ -23,6 +23,7 @@ add_library(StonePotatoesCivilization STATIC
     politics/GovernmentForm.cpp
     politics/VoterEligibility.cpp
     politics/CandidateEligibility.cpp
+    technology/TechnologyResearch.cpp
 )
 target_include_directories(StonePotatoesCivilization
     PUBLIC
