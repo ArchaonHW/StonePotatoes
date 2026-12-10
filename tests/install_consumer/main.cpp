@@ -11,6 +11,7 @@
 #include <civilization/politics/VoterEligibility.h>
 #include <civilization/politics/CandidateEligibility.h>
 #include <civilization/technology/TechnologyResearch.h>
+#include <civilization/intelligence/IntelLedger.h>
 #include <civilization/economic/TradeNetwork.h>
 #include <civilization/economic/MarketSettlement.h>
 #include <civilization/economic/CurrencySupply.h>
@@ -1208,6 +1209,31 @@ int main(int argc, char** argv) {
             update.groups[0].outflow != 20.0) {
             return 147;
         }
+    }
+
+    // Verify installed intelligence records decay, enforce caller allowlists,
+    // and flag stale observations.
+    {
+        using namespace StonePotatoes::Civilization::Intelligence;
+        auto ledger = BeginIntelLedger();
+        ledger = RecordIntel(
+            ledger, {"report", "scout", "region", 0, 0.8, "population"});
+        ledger = AdvanceIntelLedger(ledger, 1, {0.5});
+        IntelVisibilityPolicy policy;
+        policy.allowedSourceIds = {"scout"};
+        policy.allowedTargetIds = {"region"};
+        policy.allowedInformationTypes = {"population"};
+        policy.minimumConfidence = 0.3;
+        policy.maximumAgeTurns = 0;
+        policy.includeStale = true;
+        const auto visible = QueryVisibleIntel(ledger, policy);
+        if (visible.size() != 1 ||
+            std::fabs(visible.front().record.confidence - 0.4) > 1e-12 ||
+            !visible.front().stale) {
+            return 149;
+        }
+        policy.allowedTargetIds.clear();
+        if (!QueryVisibleIntel(ledger, policy).empty()) return 150;
     }
 
     // Verify the installed military model applies shortages to troop stocks.
