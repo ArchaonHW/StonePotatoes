@@ -151,6 +151,15 @@ target_include_directories(StonePotatoesIntelLedgerTests PRIVATE
 target_link_libraries(StonePotatoesIntelLedgerTests PRIVATE
     StonePotatoesCivilization)
 add_test(NAME civilization_intel_ledger_unit COMMAND StonePotatoesIntelLedgerTests)
+
+add_executable(StonePotatoesDiplomacyNegotiationTests
+    unit/test_diplomacy_negotiation.cpp)
+target_include_directories(StonePotatoesDiplomacyNegotiationTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(StonePotatoesDiplomacyNegotiationTests PRIVATE
+    StonePotatoesCivilization)
+add_test(NAME civilization_diplomacy_negotiation_unit
+    COMMAND StonePotatoesDiplomacyNegotiationTests)
 # No GPU / no loader → exit 77 → ctest reports Skipped (not Failed/Passed).
 # 無 GPU / loader 時回傳 77，ctest 顯示為 Skipped。
 set_tests_properties(vulkan_unit PROPERTIES SKIP_RETURN_CODE 77)

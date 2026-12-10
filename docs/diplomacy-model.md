@@ -78,3 +78,45 @@ if (const auto breach = contracts.Breach(TreatyType::TradePact, 2, 7)) {
     // Apply breach->penaltyDue to the aggrieved faction or game rules.
 }
 ```
+
+## Deterministic offer evaluation
+
+`EvaluateTreatyOffer()` evaluates an offer from the responder's perspective
+using caller-provided relationship and policy-value inputs, both parties'
+available resources, and configurable policy weights and thresholds. Its score
+breakdown reports normalized relationship, policy value, economic balance, and
+duration-risk components. The same inputs and policy always produce the same
+decision; this slice uses game rules only and makes no network or language-model
+calls.
+
+An offer is accepted only when its terms are valid, both sides can cover their
+monthly payment and breach-penalty reserve, and the weighted score reaches the
+accept threshold. Below the counter threshold it is rejected; between the two
+thresholds it returns counter terms bounded by each side's available resources.
+The resource check reserves the larger of one monthly payment or the breach
+penalty, rather than multiplying payments by the treaty duration. Resource
+availability and economic policy remain the caller's responsibility.
+
+An accepted decision does not sign a treaty. Pass the original terms to
+`TreatyLedger::Sign()` to revalidate duration, factions, treaty type, and finite
+nonnegative payment/penalty values. Counter terms should also go through
+`Sign()` after the proposer agrees. Invalid terms are rejected with a reason
+code and never produce signable output.
+
+```cpp
+NegotiationOffer offer;
+offer.proposerFaction = 2;
+offer.responderFaction = 7;
+offer.durationMonths = 6;
+offer.terms = {5.0f, 1.0f, 10.0f, 5.0f};
+offer.relationshipOfResponderToProposer = 0.8;
+offer.policyValueToResponder = 0.5;
+
+NegotiationPolicy policy; // Replace weights and thresholds with game rules.
+const NegotiationResponse response =
+    EvaluateTreatyOffer(offer, {100.0, 100.0}, policy);
+if (response.decision == NegotiationDecision::Accept) {
+    treaties.Sign(offer.type, offer.proposerFaction, offer.responderFaction,
+                  offer.durationMonths, offer.terms);
+}
+```

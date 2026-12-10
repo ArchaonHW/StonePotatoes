@@ -21,6 +21,7 @@
 #include <civilization/military/MilitaryLogistics.h>
 #include <civilization/military/BattleResolution.h>
 #include <civilization/diplomacy/Diplomacy.h>
+#include <civilization/diplomacy/Negotiation.h>
 #include <civilization/diplomacy/TreatyLedger.h>
 #include <civilization/population/PopulationDynamics.h>
 #include <civilization/population/SocialMobility.h>
@@ -917,6 +918,45 @@ int main(int argc, char** argv) {
         if (!breach || breach->penaltyDue != 20.0f ||
             !treaties.MonthlyObligations().empty()) {
             return 105;
+        }
+    }
+
+    // Verify installed negotiation decisions and safe handoff to TreatyLedger.
+    {
+        using namespace StonePotatoes::Civilization::Diplomacy;
+        NegotiationOffer offer;
+        offer.type = TreatyType::TradePact;
+        offer.proposerFaction = 2;
+        offer.responderFaction = 7;
+        offer.durationMonths = 6;
+        offer.terms = {5.0f, 1.0f, 10.0f, 5.0f};
+        offer.relationshipOfResponderToProposer = 0.8;
+        offer.policyValueToResponder = 0.5;
+
+        NegotiationPolicy policy;
+        const auto accepted = EvaluateTreatyOffer(offer, {100.0, 100.0}, policy);
+        TreatyLedger acceptedTreaties;
+        if (accepted.decision != NegotiationDecision::Accept ||
+            !acceptedTreaties.Sign(offer.type, offer.proposerFaction,
+                                   offer.responderFaction,
+                                   offer.durationMonths, offer.terms)) {
+            return 151;
+        }
+
+        offer.terms = {8.0f, 10.0f, 12.0f, 6.0f};
+        offer.relationshipOfResponderToProposer = 0.2;
+        offer.policyValueToResponder = 0.0;
+        policy.weights = {1.0, 1.0, 1.0, 0.0};
+        policy.acceptThreshold = 0.7;
+        policy.counterOfferThreshold = 0.2;
+        const auto counter = EvaluateTreatyOffer(offer, {4.0, 2.0}, policy);
+        TreatyLedger counterTreaties;
+        if (counter.decision != NegotiationDecision::CounterOffer ||
+            !counter.counterTerms ||
+            !counterTreaties.Sign(offer.type, offer.proposerFaction,
+                                  offer.responderFaction, offer.durationMonths,
+                                  *counter.counterTerms)) {
+            return 152;
         }
     }
 

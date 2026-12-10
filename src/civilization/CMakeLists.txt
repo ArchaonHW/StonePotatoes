@@ -17,6 +17,7 @@ add_library(StonePotatoesCivilization STATIC
     military/BattleResolution.cpp
     diplomacy/Diplomacy.cpp
     diplomacy/TreatyLedger.cpp
+    diplomacy/Negotiation.cpp
     politics/PoliticalLegitimacy.cpp
     politics/PluralityElection.cpp
     politics/LeadershipSuccession.cpp
