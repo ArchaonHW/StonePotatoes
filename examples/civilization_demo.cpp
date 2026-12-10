@@ -299,8 +299,14 @@ void ResolveOpeningBattle(CivilizationGame& game) {
     engagement.defenderDurability = 4.0f;
     game.openingBattle = Civ::Military::ResolveBattle(engagement, 6);
     game.battleResolved = true;
+    game.northArmy.AddEvent(game.northArmy.Month(),
+        Civ::Military::MilitaryTroopStockName(),
+        -game.openingBattle.attackerLosses);
+    game.southArmy.AddEvent(game.southArmy.Month(),
+        Civ::Military::MilitaryTroopStockName(),
+        -game.openingBattle.defenderLosses);
     game.events.push_back(BattleReportSummary(game) +
-                          " Logistics roster stocks remain unchanged.");
+                          " Casualties will be applied on the next monthly advance.");
 }
 
 bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
@@ -863,7 +869,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
                            "War declared against Southbank.");
         const auto battleReport = BattleReportSummary(game);
-        ImGui::TextWrapped("%s Logistics roster stocks remain unchanged.",
+        ImGui::TextWrapped("%s Casualties apply on the next Advance.",
                            battleReport.c_str());
     }
     ImGui::Text("Leader: %s  |  Election history: %zu",
