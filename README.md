@@ -451,7 +451,10 @@ The build-tree example target `StonePotatoesCivilizationDemo` can be built with
 order (balanced supply, harvest investment, grain export, or militia recruitment),
 manage treasury and food reserves, and select a candidate when elections are due.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
-CI runs `--smoke` and `--smoke-loss` without opening a window.
+The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
+current working directory; loading replays the seed and commands so play can
+continue from the restored turn. CI runs `--smoke` and `--smoke-loss` without
+opening a window, including save/replay and malformed-save checks.
 The diplomacy slice also includes deterministic, caller-configured treaty offer
 scoring with resource-bounded counteroffers; it does not sign treaties or use an
 external AI service. Detailed government taxonomies,
