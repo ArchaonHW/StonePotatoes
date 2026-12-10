@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 ArchaonHW
 #include "civilization/culture/CultureSemantics.h"
+#include "civilization/culture/CultureDiffusion.h"
 
 #include <cmath>
 #include <stdexcept>
