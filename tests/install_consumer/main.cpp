@@ -6,6 +6,7 @@
 #include <civilization/politics/PluralityElection.h>
 #include <civilization/politics/LeadershipSuccession.h>
 #include <civilization/politics/ElectionTerm.h>
+#include <civilization/politics/ElectionCycle.h>
 #include <civilization/politics/GovernmentForm.h>
 #include <civilization/politics/VoterEligibility.h>
 #include <civilization/politics/CandidateEligibility.h>
@@ -1056,6 +1057,68 @@ int main(int argc, char** argv) {
         if (!qualifiedElection.winnerCandidateId.has_value() ||
             *qualifiedElection.winnerCandidateId != "qualified") {
             return 139;
+        }
+    }
+
+    // Verify an installed consumer can complete a normal election and a
+    // configured tied-first-round runoff across consecutive terms.
+    {
+        using namespace StonePotatoes::Civilization::Politics;
+        const auto rules = BuildGovernmentRules(
+            {GovernmentForm::Electoral, 12});
+        ElectionCycleState state;
+        state.leadership = {"incumbent", 1};
+        state.term = BeginElectionTerm({*rules.leadershipTermMonths});
+        state.term = AdvanceElectionTerm(state.term, 12);
+
+        ElectionCycleRequest ordinary;
+        ordinary.config.government = {GovernmentForm::Electoral, 12};
+        ordinary.candidateIds = {"north", "south"};
+        ordinary.eligibleVoterIds = {"voter-1", "voter-2", "voter-3"};
+        ordinary.firstRoundBallots = {{"voter-1", "north"},
+                                      {"voter-2", "north"},
+                                      {"voter-3", "south"}};
+        auto election = CompleteElectionCycle(state, ordinary);
+        if (election.status != ElectionCycleStatus::Completed ||
+            election.state.leadership.officeHolderId != "north" ||
+            election.state.leadership.termNumber != 2 ||
+            election.state.term.electionDue ||
+            election.state.history.size() != 1) {
+            return 140;
+        }
+
+        state = election.state;
+        state.term = AdvanceElectionTerm(state.term, 12);
+        ElectionCycleRequest tied;
+        tied.config.government = {GovernmentForm::Electoral, 12};
+        tied.config.tieBehavior = ElectionTieBehavior::Runoff;
+        tied.candidateIds = {"east", "west"};
+        tied.eligibleVoterIds = {"voter-a", "voter-b", "voter-c", "voter-d"};
+        tied.firstRoundBallots = {{"voter-a", "east"},
+                                  {"voter-b", "east"},
+                                  {"voter-c", "west"},
+                                  {"voter-d", "west"}};
+        auto pending = CompleteElectionCycle(state, tied);
+        if (pending.status != ElectionCycleStatus::RunoffRequired ||
+            pending.state.leadership.officeHolderId != "north" ||
+            pending.state.history.size() != 1 ||
+            pending.runoffCandidateIds != std::vector<std::string>({"east", "west"})) {
+            return 141;
+        }
+        tied.runoffBallots = std::vector<ElectionBallot>{
+            {"voter-a", "west"}, {"voter-b", "west"},
+            {"voter-c", "west"}, {"voter-d", "east"}};
+        election = CompleteElectionCycle(state, tied);
+        if (election.status != ElectionCycleStatus::Completed ||
+            !election.runoff.has_value() ||
+            election.state.leadership.officeHolderId != "west" ||
+            election.state.leadership.termNumber != 3 ||
+            election.state.term.electionDue ||
+            election.state.history.size() != 2 ||
+            !election.state.history.back().finalResult.winnerCandidateId.has_value() ||
+            *election.state.history.back().finalResult.winnerCandidateId != "west" ||
+            !election.state.history.back().runoff.has_value()) {
+            return 142;
         }
     }
 
