@@ -41,6 +41,27 @@ be finite and strictly positive. Morale factors and terrain damage reductions
 must be finite and in `[0, 1]`.
 Morale multiplies damage dealt by that side. Terrain reduction decreases damage
 received by that side. Defaults of morale `1` and terrain reduction `0` preserve
-the original calculations. The model does not include initiative, unit types,
-or randomness; callers can compose it with the military logistics model and
-their own battle rules.
+the original calculations. These legacy APIs do not include initiative or unit
+types; they remain available for simultaneous-volley simulations.
+
+## Unit types and initiative
+
+`ResolveInitiativeBattle()` adds a sequential-combat slice. Each
+`BattleUnitGroup` carries a stable ID, unit count, per-unit attack, defense,
+and initiative. Every living group acts once per round, in descending
+initiative and then ascending stable ID. IDs must be unique within each force;
+when both sides use the same ID at the same initiative, the attacker acts
+first. Each action targets the living enemy group with the lowest defense, then
+the lowest stable ID. Damage is `living attackers × attackPerUnit / target
+defense`; fractional losses support expected-value simulation and are capped by
+the target's remaining count. Counts and attack must be finite and
+nonnegative, defense finite and positive, and initiative finite. Force totals
+may not exceed the float range.
+
+Unlike `ResolveEngagement()` and `ResolveBattle()`, which use simultaneous
+aggregate volleys and allow eliminated units to return fire in the exchange,
+initiative combat is sequential: a group eliminated before its action does not
+attack. Both APIs are deterministic and bounded by `MaxBattleRounds`; neither
+includes randomness, morale modifiers, or changing tactical terrain. Callers
+can fold game-specific modifiers into attack/defense values or continue using
+the legacy volley APIs when they need their morale and terrain parameters.

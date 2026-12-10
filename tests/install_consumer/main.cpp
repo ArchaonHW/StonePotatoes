@@ -1340,6 +1340,21 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Verify installed unit-type initiative ordering through the public API.
+    {
+        using namespace StonePotatoes::Civilization::Military;
+        InitiativeBattleConfig config;
+        config.attackers = {{20, 1.0f, 10.0f, 1.0f, 5.0f}};
+        config.defenders = {{10, 1.0f, 10.0f, 1.0f, 1.0f}};
+        const auto result = ResolveInitiativeBattle(config, 3);
+        if (result.roundsCompleted != 1 || result.attackerLosses != 0.0f ||
+            result.defenderLosses != 1.0f ||
+            result.survivingAttackers[0].units != 1.0f ||
+            result.survivingDefenders[0].units != 0.0f) {
+            return 153;
+        }
+    }
+
     // Verify the installed population calibration utility recovers a curve.
     {
         using namespace StonePotatoes::Civilization::Population;
