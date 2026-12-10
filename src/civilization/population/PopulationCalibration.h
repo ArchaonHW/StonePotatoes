@@ -4,6 +4,7 @@
 
 #include "civilization/population/PopulationDynamics.h"
 
+#include <string>
 #include <vector>
 
 namespace StonePotatoes {
@@ -71,6 +72,27 @@ struct RegionalAgeStructuredPopulationRates {
     std::vector<float> annualBirthsPerPersonByAgeGroup;
 };
 
+enum class RegionalPopulationCalibrationStatus {
+    Converged,
+    DidNotConverge,
+    InsufficientData,
+    Unidentifiable,
+    InvalidInput,
+};
+
+/** Rates, observed/inferred net migration, and fit residual diagnostics. */
+struct RegionalAgeStructuredCalibrationResult {
+    RegionalAgeStructuredPopulationRates rates;
+    std::vector<RegionalAgeStructuredMigrationObservation> netMigration;
+    double rmsResidualResidents = 0.0;
+    double residualToleranceResidents = 0.0;
+    bool identifiable = false;
+    bool converged = false;
+    RegionalPopulationCalibrationStatus status =
+        RegionalPopulationCalibrationStatus::InvalidInput;
+    std::string diagnostic;
+};
+
 /**
  * Fit shared annual demographic rates from multi-region census data when
  * per-region, per-age-group net migration is known for every interval. Net
@@ -83,6 +105,26 @@ CalibrateRegionalAgeStructuredPopulationRates(
     const std::vector<RegionalAgeStructuredCensusObservation>& observations,
     const std::vector<RegionalAgeStructuredMigrationObservation>& migration,
     const std::vector<float>& fertilityWeights);
+
+/**
+ * Calibrate shared rates from census intervals with explicitly observed net
+ * migration. The migration observation is a required external constraint;
+ * this API never attempts to infer rates and migration from census data alone.
+ * Residuals compare predicted and observed residents after the known migration.
+ */
+RegionalAgeStructuredCalibrationResult
+CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+    const std::vector<RegionalAgeStructuredCensusObservation>& observations,
+    const std::vector<RegionalAgeStructuredMigrationObservation>& migration,
+    const std::vector<float>& fertilityWeights,
+    double residualToleranceResidents = 1e-3);
+
+/** Infer net migration from census data with independently known shared rates. */
+RegionalAgeStructuredCalibrationResult
+InferRegionalAgeStructuredNetMigrationWithDiagnostics(
+    const std::vector<RegionalAgeStructuredCensusObservation>& observations,
+    const RegionalAgeStructuredPopulationRates& knownRates,
+    double residualToleranceResidents = 1e-3);
 
 /**
  * Infer conservative regional net migration from consecutive censuses when
