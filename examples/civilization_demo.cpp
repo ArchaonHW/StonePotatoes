@@ -355,14 +355,15 @@ bool RestoreFromText(const std::string& text, CivilizationGame& game) {
     return true;
 }
 
-bool SaveGame(const CivilizationGame& game, std::string& status) {
+bool SaveGame(const CivilizationGame& game, std::string& status,
+              const char* path = kSavePath) {
     if (game.commands.size() > kMaxSaveCommands) {
         status = "Save failed: too many recorded actions.";
         return false;
     }
-    std::ofstream file(kSavePath, std::ios::binary | std::ios::trunc);
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file) {
-        status = std::string("Save failed: cannot write ") + kSavePath;
+        status = std::string("Save failed: cannot write ") + path;
         return false;
     }
     file << SerializeCommands(game.commands);
@@ -371,14 +372,15 @@ bool SaveGame(const CivilizationGame& game, std::string& status) {
         status = "Save failed while writing the action log.";
         return false;
     }
-    status = std::string("Saved to ") + kSavePath;
+    status = std::string("Saved to ") + path;
     return true;
 }
 
-bool LoadGame(CivilizationGame& game, std::string& status) {
-    std::ifstream file(kSavePath, std::ios::binary);
+bool LoadGame(CivilizationGame& game, std::string& status,
+              const char* path = kSavePath) {
+    std::ifstream file(path, std::ios::binary);
     if (!file) {
-        status = std::string("Load failed: cannot read ") + kSavePath;
+        status = std::string("Load failed: cannot read ") + path;
         return false;
     }
     file.seekg(0, std::ios::end);
@@ -396,9 +398,14 @@ bool LoadGame(CivilizationGame& game, std::string& status) {
         return false;
     }
     status = std::string("Loaded and replayed ") +
-             std::to_string(game.commands.size()) + " commands from " + kSavePath;
+             std::to_string(game.commands.size()) + " commands from " + path;
     return true;
 }
+
+struct ScopedSaveFile {
+    std::string path;
+    ~ScopedSaveFile() { std::remove(path.c_str()); }
+};
 
 std::vector<std::string> DescribeGame(const CivilizationGame& game) {
     std::vector<std::string> result = game.history;
@@ -433,6 +440,9 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
 }
 
 int RunSmoke(bool expectVictory) {
+    ScopedSaveFile smokeSave{
+        expectVictory ? "civilization-demo-win-smoke-save.txt"
+                      : "civilization-demo-loss-smoke-save.txt"};
     CivilizationGame original;
     for (int month = 0; month < kGameMonths && !original.finished; ++month) {
         const Order order = expectVictory ? Order::Balanced : Order::ExportGrain;
@@ -454,10 +464,27 @@ int RunSmoke(bool expectVictory) {
 
     const std::string save = SerializeCommands(original.commands);
     CivilizationGame restored;
-    if (!RestoreFromText(save, restored) ||
+    std::string saveStatus;
+    if (!SaveGame(original, saveStatus, smokeSave.path.c_str()) ||
+        !LoadGame(restored, saveStatus, smokeSave.path.c_str()) ||
         DescribeGame(original) != DescribeGame(restored)) {
-        std::fprintf(stderr, "civilization demo save/replay did not restore the same state\n");
+        std::fprintf(stderr, "civilization demo disk save/replay did not restore the same state\n");
         return 3;
+    }
+
+    const auto diskRestoredState = DescribeGame(restored);
+    {
+        std::ofstream corrupt(smokeSave.path, std::ios::binary | std::ios::trunc);
+        corrupt << "not a valid civilization save\n";
+        if (!corrupt) {
+            std::fprintf(stderr, "civilization demo smoke could not corrupt its temporary save\n");
+            return 4;
+        }
+    }
+    if (LoadGame(restored, saveStatus, smokeSave.path.c_str()) ||
+        DescribeGame(restored) != diskRestoredState) {
+        std::fprintf(stderr, "invalid disk save changed the active civilization game\n");
+        return 4;
     }
 
     std::vector<std::string> invalidSaves;
@@ -492,7 +519,7 @@ int RunSmoke(bool expectVictory) {
         if (RestoreFromText(invalid, restored) ||
             DescribeGame(restored) != savedState) {
             std::fprintf(stderr, "invalid save was accepted or changed the active game\n");
-            return 4;
+            return 5;
         }
     }
 
@@ -509,10 +536,10 @@ int RunSmoke(bool expectVictory) {
         !ApplyCommand(continued, continuation, true) ||
         DescribeGame(direct) != DescribeGame(continued)) {
         std::fprintf(stderr, "loaded civilization demo could not continue deterministically\n");
-        return 5;
+        return 6;
     }
 
-    std::printf("civilization_demo_save_smoke seed=%u commands=%zu replay=identical invalid_saves=rejected result=%s\n",
+    std::printf("civilization_demo_save_smoke seed=%u commands=%zu disk_round_trip=identical invalid_saves=rejected result=%s\n",
                 kSeed, original.commands.size(), expectedVictory ? "victory" : "defeat");
     return 0;
 }
