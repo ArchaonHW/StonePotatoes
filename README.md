@@ -75,7 +75,7 @@ The repository contains working engine foundations and independently testable fe
 | Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations are implemented; a cohesive game loop with shipped content is still needed |
 | Rendering and physics | Vulkan/ImGui 2D, CPU-projected 3D/PBR slices, fixed-tick 2D contacts and swept CCD | Feature slices only; full 3D mesh rendering, broader physics, and playable integration remain |
 | AI and world | NPC behavior slice, CPU/Vulkan compute backends, procedural world streaming | Full agent memory/planning and large-scale world simulation remain |
-| Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | A deterministic 12-month installed consumer scenario now composes the model slices; there is still no playable integrated civilization demo. Full integration remains tracked by [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) |
+| Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | The scoped child goals and deterministic 12-month installed consumer scenario for [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) are complete; there is still no playable integrated civilization demo, and game-level integration remains |
 | Networking and editor | Installable lockstep core and basic entity hierarchy/identity inspector | Transport/recovery and a full editor workflow remain |
 | Developer tools and Web3 | Separate self-developing-agent tool, Java web3-agent, and web3-ide service skeleton | Separate product lines; web3-ide services beyond the agent service remain skeletal |
 
@@ -1166,8 +1166,8 @@ See [ROADMAP.md](ROADMAP.md) for the complete technical roadmap.
   **第 3–4 階段 — 渲染與物理：** 核心垂直切片已實作；完整產品級系統仍未完成。
 - **Phases 5–6 — AI and World Simulation:** NPC behavior and procedural streaming slices exist; full agent and world simulation remain.
   **第 5–6 階段 — AI 與世界模擬：** 已有 NPC 行為與程序化串流切片；完整代理與世界模擬仍未完成。
-- **Phase 7 — Civilization:** installable model slices and a deterministic 12-month external consumer scenario exist; there is no playable integrated demo yet. [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) tracks the remaining integration work.
-  **第 7 階段 — 文明模擬：** 已有可安裝模型切片與確定性的 12 個月外部 consumer 情境；尚無可玩的整合 demo。剩餘整合工作由 [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) 追蹤。
+- **Phase 7 — Civilization:** the scoped model child goals and deterministic 12-month external consumer acceptance are complete; there is no playable integrated demo yet, so the broader phase remains in progress. [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) is closed for its stated acceptance scope.
+  **第 7 階段 — 文明模擬：** 已完成範圍內的模型子目標與確定性 12 個月外部 consumer 驗收；尚無可玩的整合 demo，因此整體階段仍在進行。[Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) 的既定驗收範圍已完成並關閉。
 - **Phase 8 — GPU Massive Simulation:** compute backends exist; large-scale GPU agent simulation is not implemented.
   **第 8 階段 — GPU 大規模模擬：** 已有計算後端；尚未實作大規模 GPU 代理模擬。
 - **Phase 9 — Networking:** the lockstep synchronization core is implemented; transport and recovery remain.
