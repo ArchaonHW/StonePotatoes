@@ -451,6 +451,7 @@ The build-tree example target `StonePotatoesCivilizationDemo` can be built with
 order (balanced supply, harvest investment, grain export, or militia recruitment),
 manage treasury and food reserves. The demo shows the term countdown and applies
 the selected candidate only when the term ends.
+After each election, the event log and demo panel show the winner and vote count.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can

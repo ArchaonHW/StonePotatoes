@@ -215,8 +215,13 @@ struct CivilizationGame {
             const auto result = Civ::Politics::CompleteElectionCycle(politics, request);
             if (result.status == Civ::Politics::ElectionCycleStatus::Completed) {
                 politics = result.state;
-                events.push_back("Election: " + politics.leadership.officeHolderId +
-                                 " won a new term.");
+                const auto& tally = politics.history.back().finalResult;
+                std::ostringstream electionEvent;
+                electionEvent << "Election result: "
+                              << politics.leadership.officeHolderId << " won with "
+                              << tally.winningVotes << '/' << tally.totalVotes
+                              << " votes; a new term began.";
+                events.push_back(electionEvent.str());
             }
         }
 
@@ -278,6 +283,32 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
 
 std::uint64_t MonthsUntilElection(const Civ::Politics::ElectionTermState& term) {
     return term.electionDue ? 0 : term.termLengthMonths - term.monthsServed;
+}
+
+std::string DescribeElectionResult(
+    const Civ::Politics::PluralityElectionResult& result) {
+    std::ostringstream summary;
+    if (result.winnerCandidateId.has_value()) {
+        summary << *result.winnerCandidateId << " won with "
+                << result.winningVotes << '/' << result.totalVotes << " votes";
+    } else if (!result.tiedCandidates.empty()) {
+        summary << "Tie between ";
+        for (std::size_t i = 0; i < result.tiedCandidates.size(); ++i) {
+            if (i != 0) summary << ", ";
+            summary << result.tiedCandidates[i];
+        }
+        summary << " (" << result.winningVotes << '/' << result.totalVotes
+                << " votes each)";
+    } else {
+        summary << "No election result";
+    }
+    return summary.str();
+}
+
+std::string LatestElectionSummary(const CivilizationGame& game) {
+    if (game.politics.history.empty()) return "No election has been held yet.";
+    return std::string("Latest election: ") + DescribeElectionResult(
+        game.politics.history.back().finalResult);
 }
 
 bool ReplayCommands(const std::vector<DemoCommand>& commands,
@@ -437,6 +468,10 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
         final << ':' << treaty.factionA << ':' << treaty.factionB << ':'
               << static_cast<int>(treaty.type) << ':' << treaty.monthsRemaining;
     }
+    for (const auto& election : game.politics.history) {
+        final << ":election=" << DescribeElectionResult(election.finalResult)
+              << ':' << static_cast<int>(election.status);
+    }
     result.push_back(final.str());
     result.push_back(game.finished && game.won ? "result=victory" :
                      game.finished ? "result=defeat" : "result=incomplete");
@@ -470,7 +505,15 @@ int RunSmoke(bool expectVictory) {
     }
     if (!ApplyCommand(chosenSouth,
             {CommandType::Advance, Order::Balanced, 1}, false) ||
-        chosenSouth.politics.leadership.officeHolderId != "South Assembly") {
+        chosenSouth.politics.leadership.officeHolderId != "South Assembly" ||
+        chosenSouth.politics.history.size() != 1 ||
+        chosenSouth.politics.history.back().finalResult.winningVotes != 3 ||
+        chosenSouth.politics.history.back().finalResult.totalVotes != 3 ||
+        !chosenSouth.politics.history.back().finalResult.winnerCandidateId.has_value() ||
+        *chosenSouth.politics.history.back().finalResult.winnerCandidateId !=
+            "South Assembly" ||
+        chosenSouth.events.back() !=
+            "Election result: South Assembly won with 3/3 votes; a new term began.") {
         std::fprintf(stderr, "election did not apply the selected candidate at term end\n");
         return 1;
     }
@@ -619,6 +662,8 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ImGui::TextWrapped("Next election in %llu month(s). The selection below applies only at term end.",
             static_cast<unsigned long long>(monthsUntilElection));
     }
+    const auto latestElection = LatestElectionSummary(game);
+    ImGui::TextWrapped("%s", latestElection.c_str());
     ImGui::Separator();
     static const char* orders[] = {
         "Balanced supply", "Fund a harvest", "Send grain south", "Recruit militia"};
