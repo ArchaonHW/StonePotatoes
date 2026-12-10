@@ -13,6 +13,7 @@
 | C++ 文明整合驗收（Issue #13，已完成） | `tests/install_consumer/`、`tests/unit/test_scale.cpp` | Issue #13 的子目標已完成；外部安裝 consumer 以固定 seed 重播 12 個月、雙文明雙區域人口／經濟／文化／外交／軍事／選舉情境，並檢查逐月歷史與狀態不變量；另有 10,000 NPC + 10,000 food、10 ticks 的空間格基準；獨立可玩 demo 見 Issue #142，Phase 7 仍未完成 | CI `install_consumer`、`scale_unit`；平台實測見下方 |
 | 可玩的文明垂直切片（Issue #142） | `examples/civilization_demo.cpp` | 2D ImGui 回合制 demo，提供兩個區域狀態、政策選擇、逐月事件與勝敗條件；`--smoke`/`--smoke-loss` 無視窗驗證確定性與兩種終局 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 存檔與恢復（Issue #144、#146） | `examples/civilization_demo.cpp` | 版本化 seed/指令 log，可載入後重播恢復並繼續；headless smoke 實際測試磁碟往返、壞檔不覆蓋局面，結束清除暫存檔；未知版本、非法/截斷/過大存檔安全拒絕 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 選舉提示（Issue #148） | `examples/civilization_demo.cpp` | 顯示任期進度與選舉倒數，標明候選人選擇只在任期到期時生效；headless smoke 驗證倒數及到期前/到期時的領袖結果 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |
