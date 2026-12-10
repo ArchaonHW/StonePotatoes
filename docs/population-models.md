@@ -152,6 +152,29 @@ to build a `RegionalAgeStructuredPopulationConfig`. The census interval must
 have no capacity-limited births, and the supplied migration must represent
 realized net flows rather than unconstrained requests.
 
+`CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics` runs the same
+known-migration constrained fit. Its result includes the rates, supplied
+net-migration observations, RMS resident-count residual, and explicit
+`identifiable`, `converged`, and `status` fields. The companion
+`InferRegionalAgeStructuredNetMigrationWithDiagnostics` returns known rates
+and inferred net-migration observations with the same diagnostics. Both take an
+absolute RMS tolerance in residents
+(default `1e-3`). `InsufficientData` means census intervals or regions are
+missing. `Unidentifiable` means the census lacks the cohort or fertility
+exposure needed to distinguish rates; `DidNotConverge` means the fitted model
+violates an assumption or exceeds the requested residual tolerance. Invalid
+shapes, non-finite values, and non-conserving migration return `InvalidInput`.
+When a fit is not identifiable, its residual is infinity rather than a
+misleading zero.
+
+These APIs intentionally do not infer both unknown rates and unknown migration
+from census counts alone. Use known net migration to fit rates, or independently
+known shared rates with `InferRegionalAgeStructuredNetMigration` to estimate
+net arrivals. Neither path recovers directed origin-to-destination flows from
+net counts alone. Rates and births use annual units; migration values are
+residents per annual interval. Births must not be capacity-limited in the
+calibration data.
+
 When rates are already known, `InferRegionalAgeStructuredNetMigration`
 estimates signed net arrivals for every region and age group by subtracting
 the shared-rate demographic projection from each next census. It verifies

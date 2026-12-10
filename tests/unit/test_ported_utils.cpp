@@ -533,6 +533,56 @@ static void TestRegionalAgeStructuredPopulationCalibration() {
                        source.annualBirthsPerPersonByAgeGroup[group]) < 1e-4f);
     }
 
+    const auto diagnosticFit =
+        CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+            census, inferredMigration, {1.0f, 0.0f, 0.0f}, 1e-3);
+    CHECK(diagnosticFit.identifiable);
+    CHECK(diagnosticFit.converged);
+    CHECK(diagnosticFit.status ==
+          RegionalPopulationCalibrationStatus::Converged);
+    CHECK(diagnosticFit.rmsResidualResidents <= 1e-3);
+    CHECK(diagnosticFit.netMigration.size() == inferredMigration.size());
+
+    const auto migrationFit =
+        InferRegionalAgeStructuredNetMigrationWithDiagnostics(
+            census, knownRates, 1e-3);
+    CHECK(migrationFit.identifiable);
+    CHECK(migrationFit.converged);
+    CHECK(migrationFit.status ==
+          RegionalPopulationCalibrationStatus::Converged);
+    CHECK(migrationFit.rmsResidualResidents <= 1e-3);
+
+    auto noisyCensus = census;
+    noisyCensus.back().populationByRegionAndAgeGroup[0][1] += 50.0f;
+    const auto nonConverged =
+        CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+            noisyCensus, inferredMigration, {1.0f, 0.0f, 0.0f}, 0.1);
+    CHECK(nonConverged.identifiable);
+    CHECK(!nonConverged.converged);
+    CHECK(nonConverged.status ==
+          RegionalPopulationCalibrationStatus::DidNotConverge);
+    CHECK(nonConverged.rmsResidualResidents > 0.1);
+
+    const std::vector<RegionalAgeStructuredCensusObservation> sparseCensus{
+        {1, {{10.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}}},
+        {2, {{10.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}}}};
+    const std::vector<RegionalAgeStructuredMigrationObservation> noMigration{
+        {1, {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}}};
+    const auto unidentifiable =
+        CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+            sparseCensus, noMigration, {1.0f, 0.0f, 0.0f});
+    CHECK(!unidentifiable.identifiable);
+    CHECK(!unidentifiable.converged);
+    CHECK(unidentifiable.status ==
+          RegionalPopulationCalibrationStatus::Unidentifiable);
+    CHECK(!unidentifiable.diagnostic.empty());
+
+    const auto insufficient =
+        CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+            {}, {}, {1.0f, 0.0f});
+    CHECK(insufficient.status ==
+          RegionalPopulationCalibrationStatus::InsufficientData);
+
     bool rejectedNonConservingMigration = false;
     try {
         auto invalidMigration = migration;
@@ -543,6 +593,13 @@ static void TestRegionalAgeStructuredPopulationCalibration() {
         rejectedNonConservingMigration = true;
     }
     CHECK(rejectedNonConservingMigration);
+    auto malformedMigration = migration;
+    malformedMigration.front().netMigrationByRegionAndAgeGroup[1][1] = 2.0f;
+    const auto invalidFit =
+        CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+            census, malformedMigration, {1.0f, 0.0f, 0.0f});
+    CHECK(invalidFit.status ==
+          RegionalPopulationCalibrationStatus::InvalidInput);
 
     bool rejectedInconsistentRates = false;
     try {
@@ -553,6 +610,15 @@ static void TestRegionalAgeStructuredPopulationCalibration() {
         rejectedInconsistentRates = true;
     }
     CHECK(rejectedInconsistentRates);
+    auto incorrectRates = knownRates;
+    incorrectRates.annualSurvivalRateByAgeGroup[0] *= 0.9f;
+    const auto migrationNotConverged =
+        InferRegionalAgeStructuredNetMigrationWithDiagnostics(
+            census, incorrectRates, 0.1);
+    CHECK(migrationNotConverged.identifiable);
+    CHECK(!migrationNotConverged.converged);
+    CHECK(migrationNotConverged.status ==
+          RegionalPopulationCalibrationStatus::DidNotConverge);
 }
 
 static void TestTradeNetwork() {

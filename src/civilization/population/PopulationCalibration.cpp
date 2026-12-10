@@ -22,6 +22,45 @@ double InverseLogit(double value) {
     return expValue / (1.0 + expValue);
 }
 
+double RegionalCalibrationRmsResidual(
+    const std::vector<RegionalAgeStructuredCensusObservation>& observations,
+    const RegionalAgeStructuredPopulationRates& rates,
+    const std::vector<RegionalAgeStructuredMigrationObservation>& migration) {
+    const std::size_t groupCount = rates.annualSurvivalRateByAgeGroup.size();
+    const std::size_t regionCount =
+        observations.front().populationByRegionAndAgeGroup.size();
+    double squaredError = 0.0;
+    std::size_t residualCount = 0;
+    for (std::size_t interval = 0; interval < migration.size(); ++interval) {
+        for (std::size_t region = 0; region < regionCount; ++region) {
+            const auto& current =
+                observations[interval].populationByRegionAndAgeGroup[region];
+            const auto& next = observations[interval + 1]
+                                   .populationByRegionAndAgeGroup[region];
+            const auto& net =
+                migration[interval].netMigrationByRegionAndAgeGroup[region];
+            std::vector<double> predicted(groupCount, 0.0);
+            for (std::size_t group = 0; group < groupCount; ++group) {
+                predicted[0] += static_cast<double>(current[group]) *
+                    rates.annualBirthsPerPersonByAgeGroup[group];
+                const std::size_t destination =
+                    group + 1 < groupCount ? group + 1 : group;
+                predicted[destination] +=
+                    static_cast<double>(current[group]) *
+                    rates.annualSurvivalRateByAgeGroup[group];
+            }
+            for (std::size_t group = 0; group < groupCount; ++group) {
+                const double residual = predicted[group] + net[group] - next[group];
+                squaredError += residual * residual;
+                ++residualCount;
+            }
+        }
+    }
+    return residualCount == 0
+        ? std::numeric_limits<double>::infinity()
+        : std::sqrt(squaredError / static_cast<double>(residualCount));
+}
+
 } // namespace
 
 LogisticPopulationCalibration CalibrateLogisticGrowth(
@@ -502,6 +541,57 @@ CalibrateRegionalAgeStructuredPopulationRates(
     return rates;
 }
 
+RegionalAgeStructuredCalibrationResult
+CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+    const std::vector<RegionalAgeStructuredCensusObservation>& observations,
+    const std::vector<RegionalAgeStructuredMigrationObservation>& migration,
+    const std::vector<float>& fertilityWeights,
+    double residualToleranceResidents) {
+    RegionalAgeStructuredCalibrationResult result;
+    result.netMigration = migration;
+    result.rmsResidualResidents = std::numeric_limits<double>::infinity();
+    result.residualToleranceResidents = residualToleranceResidents;
+    if (!std::isfinite(residualToleranceResidents) ||
+        residualToleranceResidents < 0.0) {
+        result.diagnostic = "residual tolerance must be finite and nonnegative";
+        return result;
+    }
+
+    try {
+        result.rates = CalibrateRegionalAgeStructuredPopulationRates(
+            observations, migration, fertilityWeights);
+        result.identifiable = true;
+    } catch (const std::invalid_argument& error) {
+        result.diagnostic = error.what();
+        const std::string message = error.what();
+        if (message.find("exposure") != std::string::npos ||
+            message.find("independent open-age") != std::string::npos) {
+            result.status = RegionalPopulationCalibrationStatus::Unidentifiable;
+        } else if (message.find("requires census intervals") !=
+                       std::string::npos ||
+                   message.find("requires at least one region") !=
+                       std::string::npos) {
+            result.status = RegionalPopulationCalibrationStatus::InsufficientData;
+        }
+        return result;
+    } catch (const std::exception& error) {
+        result.diagnostic = error.what();
+        return result;
+    }
+
+    result.rmsResidualResidents =
+        RegionalCalibrationRmsResidual(observations, result.rates, migration);
+    result.converged = std::isfinite(result.rmsResidualResidents) &&
+        result.rmsResidualResidents <= residualToleranceResidents;
+    result.status = result.converged
+        ? RegionalPopulationCalibrationStatus::Converged
+        : RegionalPopulationCalibrationStatus::DidNotConverge;
+    result.diagnostic = result.converged
+        ? "fit converged within the requested RMS resident-count tolerance"
+        : "fit residual exceeds the requested RMS resident-count tolerance";
+    return result;
+}
+
 std::vector<RegionalAgeStructuredMigrationObservation>
 InferRegionalAgeStructuredNetMigration(
     const std::vector<RegionalAgeStructuredCensusObservation>& observations,
@@ -624,6 +714,57 @@ InferRegionalAgeStructuredNetMigration(
             {observations[interval].year, std::move(netByRegion)});
     }
     return inferred;
+}
+
+RegionalAgeStructuredCalibrationResult
+InferRegionalAgeStructuredNetMigrationWithDiagnostics(
+    const std::vector<RegionalAgeStructuredCensusObservation>& observations,
+    const RegionalAgeStructuredPopulationRates& knownRates,
+    double residualToleranceResidents) {
+    RegionalAgeStructuredCalibrationResult result;
+    result.rates = knownRates;
+    result.rmsResidualResidents = std::numeric_limits<double>::infinity();
+    result.residualToleranceResidents = residualToleranceResidents;
+    if (!std::isfinite(residualToleranceResidents) ||
+        residualToleranceResidents < 0.0) {
+        result.diagnostic = "residual tolerance must be finite and nonnegative";
+        return result;
+    }
+
+    try {
+        result.netMigration =
+            InferRegionalAgeStructuredNetMigration(observations, knownRates);
+        result.identifiable = true;
+    } catch (const std::invalid_argument& error) {
+        result.diagnostic = error.what();
+        const std::string message = error.what();
+        if (message.find("census deltas are inconsistent") !=
+            std::string::npos) {
+            result.identifiable = true;
+            result.status = RegionalPopulationCalibrationStatus::DidNotConverge;
+        } else if (message.find("requires census intervals") !=
+                       std::string::npos ||
+                   message.find("requires at least one region") !=
+                       std::string::npos) {
+            result.status = RegionalPopulationCalibrationStatus::InsufficientData;
+        }
+        return result;
+    } catch (const std::exception& error) {
+        result.diagnostic = error.what();
+        return result;
+    }
+
+    result.rmsResidualResidents = RegionalCalibrationRmsResidual(
+        observations, result.rates, result.netMigration);
+    result.converged = std::isfinite(result.rmsResidualResidents) &&
+        result.rmsResidualResidents <= residualToleranceResidents;
+    result.status = result.converged
+        ? RegionalPopulationCalibrationStatus::Converged
+        : RegionalPopulationCalibrationStatus::DidNotConverge;
+    result.diagnostic = result.converged
+        ? "fit converged within the requested RMS resident-count tolerance"
+        : "fit residual exceeds the requested RMS resident-count tolerance";
+    return result;
 }
 
 } // namespace Population

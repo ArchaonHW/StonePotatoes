@@ -1459,10 +1459,24 @@ int main(int argc, char** argv) {
         const auto fit =
             Population::CalibrateRegionalAgeStructuredPopulationRates(
                 census, inferredMigration, {1.0f, 0.0f, 0.0f});
+        const auto diagnosticFit =
+            Population::CalibrateRegionalAgeStructuredPopulationRatesWithDiagnostics(
+                census, inferredMigration, {1.0f, 0.0f, 0.0f});
+        const auto migrationFit =
+            Population::InferRegionalAgeStructuredNetMigrationWithDiagnostics(
+                census, knownRates);
         if (std::fabs(fit.annualSurvivalRateByAgeGroup[2] - 0.73f) >
                 0.0001f ||
             std::fabs(fit.annualBirthsPerPersonByAgeGroup[0] - 0.12f) >
-                0.0001f) {
+                0.0001f || !diagnosticFit.identifiable ||
+            !diagnosticFit.converged ||
+            diagnosticFit.status !=
+                Population::RegionalPopulationCalibrationStatus::Converged ||
+            diagnosticFit.rmsResidualResidents > 1e-3 ||
+            !migrationFit.identifiable || !migrationFit.converged ||
+            migrationFit.status !=
+                Population::RegionalPopulationCalibrationStatus::Converged ||
+            migrationFit.rmsResidualResidents > 1e-3) {
             return 107;
         }
     }

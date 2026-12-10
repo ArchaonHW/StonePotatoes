@@ -424,7 +424,8 @@ The world is a **Living World** that includes:
 
 The current C++ slice provides `StonePotatoes::Civilization::Economic::SDModel`,
 a discrete stock-flow simulator with events, probes, and history, along with
-installable population (including age cohorts and regional migration), market,
+installable population (including age cohorts, regional migration, and
+known-migration census calibration with residual diagnostics), market,
 fiscal, currency, trade and settlement models. It also provides regional
 cultural diffusion and formation with caller-defined semantic feature
 categories (see [`culture-formation-model.md`](docs/culture-formation-model.md)),
@@ -447,7 +448,7 @@ additional election procedures and eligibility policies, comprehensive
 tactical combat rules, and more complete cultural semantics remain in progress:
 
 目前 C++ 切片提供 `StonePotatoes::Civilization::Economic::SDModel` 離散存量／流量
-模擬器，以及可安裝的人口（含年齡世代與跨區遷徙）、市場、財政、貨幣、貿易與交易
+模擬器，以及可安裝的人口（含年齡世代、跨區遷徙與附殘差診斷的已知遷徙率校準）、市場、財政、貨幣、貿易與交易
 結算模型；另有區域文化擴散、形成與可自訂語意特徵類別（模型說明見 [`culture-formation-model.md`](docs/culture-formation-model.md)）、條約外交、軍事補給、同步齊射與先攻兵種戰鬥切片、可配置的政府合法性
 模型、預先統計票數或已驗證個別選票的相對多數決點票、領導者繼任與任期時鐘、選舉／世襲／任命政府規則，以及最低年齡與公民資格篩選。點票會拒絕重複投票者、未合資格名單投票者及未登記候選人；選民資料與其他資格政策仍由遊戲提供。
 另有已驗證的資料驅動科技前置樹與確定性研究進度／解鎖回報、由遊戲定義分類與遷徙率的社會群體人口流動切片（見 [`population-models.md`](docs/population-models.md)），以及由呼叫端 allowlist 過濾、會衰減與標記過期的本機情報 ledger（隱私與網路邊界見 [`intelligence-visibility-model.md`](docs/intelligence-visibility-model.md)）；研究點數與效果套用由遊戲負責（見 [`technology-research-model.md`](docs/technology-research-model.md)）。外交切片另含呼叫端設定權重、依資源限制反提案的確定性條約評估；它不會直接簽約，也不呼叫外部 AI。
