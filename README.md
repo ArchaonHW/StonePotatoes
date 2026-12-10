@@ -454,6 +454,8 @@ the selected candidate only when the term ends. Before advancing, an isolated
 one-month model projection shows the selected order's expected population, grain,
 treasury, and troop changes for both regions without changing the current game.
 After each election, the event log and demo panel show the winner and vote count.
+The diplomacy panel shows the peace pact's remaining months and makes renewal
+available after it expires.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can
