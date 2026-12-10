@@ -37,3 +37,13 @@ target_link_libraries(StonePotatoesRiemannExplorer
         StonePotatoesMath
         StonePotatoesIQGPU
 )
+
+# Playable turn-based civilization demo with headless CI smoke modes.
+add_executable(StonePotatoesCivilizationDemo civilization_demo.cpp)
+target_link_libraries(StonePotatoesCivilizationDemo
+    PRIVATE StonePotatoesCivilization StonePotatoesPlatform
+            StonePotatoesRendering glfw imgui)
+add_test(NAME civilization_demo_smoke
+    COMMAND StonePotatoesCivilizationDemo --smoke)
+add_test(NAME civilization_demo_loss_smoke
+    COMMAND StonePotatoesCivilizationDemo --smoke-loss)

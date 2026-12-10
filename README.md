@@ -64,23 +64,23 @@ StonePotatoes 旨在創造這樣的世界：
 
 ## Current Status | 目前狀態
 
-**Project stage: engine prototype and installable C++ SDK; no integrated playable game demo is available yet.**
-**專案階段：引擎原型與可安裝 C++ SDK；目前尚無整合完成、可遊玩的遊戲展示。**
+**Project stage: engine prototype and installable C++ SDK, with a standalone playable civilization scenario; a complete integrated game is not available yet.**
+**專案階段：引擎原型與可安裝 C++ SDK，另有可玩的文明情境 demo；完整整合遊戲尚未完成。**
 
-The repository contains working engine foundations and independently testable feature slices. A buildable game executable and editor are available, but they do not yet form a complete playable game.
-儲存庫已有可運作的引擎基礎與可獨立驗收的功能切片，也能建置遊戲執行檔與編輯器；目前尚未整合成完整可玩的遊戲。
+The repository contains working engine foundations and independently testable feature slices. A buildable game executable, editor, and standalone playable civilization scenario are available, but there is no complete production game yet.
+儲存庫已有可運作的引擎基礎、可獨立驗收的功能切片、遊戲執行檔、編輯器與可玩的文明情境 demo；完整產品遊戲仍未完成。
 
 | Area | Current capability | Completion boundary |
 |---|---|---|
 | Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations are implemented; a cohesive game loop with shipped content is still needed |
 | Rendering and physics | Vulkan/ImGui 2D, CPU-projected 3D/PBR slices, fixed-tick 2D contacts and swept CCD | Feature slices only; full 3D mesh rendering, broader physics, and playable integration remain |
 | AI and world | NPC behavior slice, CPU/Vulkan compute backends, procedural world streaming | Full agent memory/planning and large-scale world simulation remain |
-| Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | The scoped child goals and deterministic 12-month installed consumer scenario for [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) are complete; there is still no playable integrated civilization demo, and game-level integration remains |
+| Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | The scoped child goals and deterministic 12-month installed consumer scenario for [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) are complete; a standalone 2D turn-based scenario demo is available as `StonePotatoesCivilizationDemo`; broader game-level integration remains |
 | Networking and editor | Installable lockstep core and basic entity hierarchy/identity inspector | Transport/recovery and a full editor workflow remain |
 | Developer tools and Web3 | Separate self-developing-agent tool, Java web3-agent, and web3-ide service skeleton | Separate product lines; web3-ide services beyond the agent service remain skeletal |
 
-There is no integrated playable demo at this time. The main executable initializes the runtime; standalone examples and module tests demonstrate individual features.
-目前沒有整合式可玩展示。主執行檔會啟動執行環境；獨立範例與模組測試用來展示各功能切片。
+The civilization example provides a small playable turn-based scenario; a complete game loop, shipped content, and broader world simulation are still future work. The main executable remains an engine/runtime demonstration.
+目前已有小型可玩的文明回合制情境；完整遊戲迴圈、正式內容與更大規模世界模擬仍待完成。主執行檔仍是引擎／執行環境展示。
 
 近期路線圖、issue 與元件邊界：[docs/ROADMAP-near-term.md](docs/ROADMAP-near-term.md)
 Game/Scene lifecycle and configuration: [docs/game-runtime.md](docs/game-runtime.md)
@@ -444,7 +444,14 @@ These are composable simulation components, not a complete civilization game.
 An installed consumer now runs a deterministic 12-month, two-region scenario
 across population, trade, currency, culture, diplomacy, military logistics,
 and elections; it checks the resulting history and state invariants. This is a
-headless integration scenario, not a playable game demo.
+headless integration scenario; [Issue #142](https://github.com/ArchaonHW/StonePotatoes/issues/142)
+tracks the small interactive 2D turn-based playable demo.
+The build-tree example target `StonePotatoesCivilizationDemo` can be built with
+`cmake --build build --target StonePotatoesCivilizationDemo`. Choose a monthly
+order (balanced supply, harvest investment, grain export, or militia recruitment),
+manage treasury and food reserves, and select a candidate when elections are due.
+Survive 12 months while meeting the population, grain, treasury, and troop goals.
+CI runs `--smoke` and `--smoke-loss` without opening a window.
 The diplomacy slice also includes deterministic, caller-configured treaty offer
 scoring with resource-bounded counteroffers; it does not sign treaties or use an
 external AI service. Detailed government taxonomies,
@@ -1131,8 +1138,8 @@ Single-config generators place the executable at `build/bin/StonePotatoes`; Visu
 
 ## Quick Start | 快速開始
 
-**Current Status:** The engine prototype and installable C++ SDK are available; no integrated playable game demo is available yet. The main executable starts the runtime shell, while examples demonstrate individual systems.
-**目前狀態：** 引擎原型與可安裝 C++ SDK 已可使用；尚無整合式可玩遊戲展示。主執行檔啟動執行環境，獨立範例展示各個系統。
+**Current Status:** The engine prototype and installable C++ SDK are available, along with the standalone turn-based `StonePotatoesCivilizationDemo`; a complete production game is still in progress. The main executable remains a runtime demonstration.
+**目前狀態：** 引擎原型與可安裝 C++ SDK 已可使用，另有獨立回合制 `StonePotatoesCivilizationDemo`；完整產品遊戲仍在開發中。主執行檔仍是執行環境展示。
 
 To contribute or experiment:
 
@@ -1166,8 +1173,8 @@ See [ROADMAP.md](ROADMAP.md) for the complete technical roadmap.
   **第 3–4 階段 — 渲染與物理：** 核心垂直切片已實作；完整產品級系統仍未完成。
 - **Phases 5–6 — AI and World Simulation:** NPC behavior and procedural streaming slices exist; full agent and world simulation remain.
   **第 5–6 階段 — AI 與世界模擬：** 已有 NPC 行為與程序化串流切片；完整代理與世界模擬仍未完成。
-- **Phase 7 — Civilization:** the scoped model child goals and deterministic 12-month external consumer acceptance are complete; there is no playable integrated demo yet, so the broader phase remains in progress. [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) is closed for its stated acceptance scope.
-  **第 7 階段 — 文明模擬：** 已完成範圍內的模型子目標與確定性 12 個月外部 consumer 驗收；尚無可玩的整合 demo，因此整體階段仍在進行。[Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) 的既定驗收範圍已完成並關閉。
+- **Phase 7 — Civilization:** the scoped model child goals and deterministic 12-month external consumer acceptance are complete; a standalone playable 2D scenario exists, while broader game integration remains in progress. [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) is closed for its stated acceptance scope.
+  **第 7 階段 — 文明模擬：** 已完成範圍內的模型子目標與確定性 12 個月外部 consumer 驗收，也有獨立可玩的 2D 情境；更完整的遊戲整合仍在進行。[Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) 的既定驗收範圍已完成並關閉。
 - **Phase 8 — GPU Massive Simulation:** compute backends exist; large-scale GPU agent simulation is not implemented.
   **第 8 階段 — GPU 大規模模擬：** 已有計算後端；尚未實作大規模 GPU 代理模擬。
 - **Phase 9 — Networking:** the lockstep synchronization core is implemented; transport and recovery remain.

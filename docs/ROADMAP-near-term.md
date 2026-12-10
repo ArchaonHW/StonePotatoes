@@ -10,7 +10,8 @@
 |---|---|---|---|
 | C++ 引擎核心（core / ecs / game / math / iqgpu / gpu / ai / world） | `src/` | 可運作；含 ECS、Game/Scene lifecycle、wave 平行排程、IQGPU CPU 後端、Vulkan 計算後端、NPC 切片、程序化世界串流 | `ctest` 預設註冊 14 項（Linux Vulkan/Xvfb 環境另加 2 項；Vulkan 無 GPU 時 unit 測試 Skipped） |
 | C++ 未完成模組 | `src/{rendering,physics,civilization,networking,editor}` | rendering 已有 Vulkan/ImGui 2D、CPU 投影 3D、深度排序與 flat-shaded PBR 切片；editor 的核心 entity 編輯切片已完成，含獨立 ECS hierarchy、建立／選取／刪除／改名、標籤存檔載入與 Inspector 身分資訊；physics 的 Phase 4 核心切片已完成，含固定 tick、旋轉 OBB 接觸、摩擦／恢復係數與平移／旋轉 swept CCD；civilization 已提供可安裝 stock-flow、跨品項批次結算與受上限約束的貨幣發行／銷毀模型、單區域 demographic 與 annual age-cohort population model、logistic 普查曲線校準工具，以及有向外交關係與有限期條約模型、月度軍事補給／損耗與多回合同步交戰解析模型；networking 的 Phase 9 lockstep 核心切片已完成並可安裝；完整子系統仍在後續路線圖 | `renderer3d_geometry_unit`、`editor_session_unit`、`editor_runtime_smoke`（Vulkan/Xvfb）、`physics_fixed_tick_unit`、`ported_utils_unit`、`install_consumer` |
-| C++ 文明整合驗收（Issue #13，已完成） | `tests/install_consumer/`、`tests/unit/test_scale.cpp` | Issue #13 的子目標已完成；外部安裝 consumer 以固定 seed 重播 12 個月、雙文明雙區域人口／經濟／文化／外交／軍事／選舉情境，並檢查逐月歷史與狀態不變量；另有 10,000 NPC + 10,000 food、10 ticks 的空間格基準；沒有可玩的文明整合 demo，Phase 7 仍未完成 | CI `install_consumer`、`scale_unit`；平台實測見下方 |
+| C++ 文明整合驗收（Issue #13，已完成） | `tests/install_consumer/`、`tests/unit/test_scale.cpp` | Issue #13 的子目標已完成；外部安裝 consumer 以固定 seed 重播 12 個月、雙文明雙區域人口／經濟／文化／外交／軍事／選舉情境，並檢查逐月歷史與狀態不變量；另有 10,000 NPC + 10,000 food、10 ticks 的空間格基準；獨立可玩 demo 見 Issue #142，Phase 7 仍未完成 | CI `install_consumer`、`scale_unit`；平台實測見下方 |
+| 可玩的文明垂直切片（Issue #142） | `examples/civilization_demo.cpp` | 2D ImGui 回合制 demo，提供兩個區域狀態、政策選擇、逐月事件與勝敗條件；`--smoke`/`--smoke-loss` 無視窗驗證確定性與兩種終局 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |
@@ -21,7 +22,7 @@
 
 ### Issue #13 現況與範圍
 
-Phase 7 的人口、經濟、文化、外交、軍事與政治仍是可組合 API 切片，尚非完整文明遊戲。安裝後 consumer 可執行 12 個月的確定性雙文明／雙區域情境，逐月記錄居民、庫存、貨幣、部隊、文化、關係、條約與領袖狀態，並以相同 seed 重播比對。這是 headless 驗收情境，**不是可玩的整合 demo**。Issue #13 的既定子目標與整合驗收已完成並關閉，Phase 7 的完整遊戲化仍在 roadmap。CI 的 10,000 NPC + 10,000 food、10-tick spatial-grid benchmark（seed `88172645463325252`）初始實測：Ubuntu 24.04/GCC Release 為 5.846 ms/tick、14.73 MiB peak working set；Windows x64/MSVC Release 為 8.703 ms/tick、14.87 MiB。自動預算為 2,000 ms/tick 與 512 MiB；CI summary 每次記錄實際環境與結果。
+Phase 7 的人口、經濟、文化、外交、軍事與政治仍是可組合 API 切片，尚非完整文明遊戲。安裝後 consumer 可執行 12 個月的確定性雙文明／雙區域情境，逐月記錄居民、庫存、貨幣、部隊、文化、關係、條約與領袖狀態，並以相同 seed 重播比對。Issue #13 的既定子目標與整合驗收已完成並關閉。Issue #142 提供 2D 回合制互動 demo，展示政策操作、即時模型狀態、事件紀錄與勝敗；它是最小可玩切片，Phase 7 完整遊戲化仍在 roadmap。CI 的 10,000 NPC + 10,000 food、10-tick spatial-grid benchmark（seed `88172645463325252`）初始實測：Ubuntu 24.04/GCC Release 為 5.846 ms/tick、14.73 MiB peak working set；Windows x64/MSVC Release 為 8.703 ms/tick、14.87 MiB。自動預算為 2,000 ms/tick 與 512 MiB；CI summary 每次記錄實際環境與結果。
 
 ## 1. 里程碑
 
