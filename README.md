@@ -64,45 +64,26 @@ StonePotatoes 旨在創造這樣的世界：
 
 ## Current Status | 目前狀態
 
-**Phase 1 — Core Engine** (In Progress)
-**第一階段 — 核心引擎**（進行中）
+**Project stage: engine prototype and installable C++ SDK; no integrated playable game demo is available yet.**
+**專案階段：引擎原型與可安裝 C++ SDK；目前尚無整合完成、可遊玩的遊戲展示。**
 
-This project is in early development. See [ROADMAP.md](ROADMAP.md) for the complete development plan.
+The repository contains working engine foundations and independently testable feature slices. A buildable game executable and editor are available, but they do not yet form a complete playable game.
+儲存庫已有可運作的引擎基礎與可獨立驗收的功能切片，也能建置遊戲執行檔與編輯器；目前尚未整合成完整可玩的遊戲。
 
-此專案處於早期開發階段。完整開發計畫請參閱 [ROADMAP.md](ROADMAP.md)。
+| Area | Current capability | Completion boundary |
+|---|---|---|
+| Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations are implemented; a cohesive game loop with shipped content is still needed |
+| Rendering and physics | Vulkan/ImGui 2D, CPU-projected 3D/PBR slices, fixed-tick 2D contacts and swept CCD | Feature slices only; full 3D mesh rendering, broader physics, and playable integration remain |
+| AI and world | NPC behavior slice, CPU/Vulkan compute backends, procedural world streaming | Full agent memory/planning and large-scale world simulation remain |
+| Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | Phase 7 remains open under [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13); models are not yet an integrated civilization simulation |
+| Networking and editor | Installable lockstep core and basic entity hierarchy/identity inspector | Transport/recovery and a full editor workflow remain |
+| Developer tools and Web3 | Separate self-developing-agent tool, Java web3-agent, and web3-ide service skeleton | Separate product lines; web3-ide services beyond the agent service remain skeletal |
 
-近期里程碑、issue 對照與各元件（引擎 / self_developing_agent / web3-agent / web3-ide）關係：[docs/ROADMAP-near-term.md](docs/ROADMAP-near-term.md)
+There is no integrated playable demo at this time. The main executable initializes the runtime; standalone examples and module tests demonstrate individual features.
+目前沒有整合式可玩展示。主執行檔會啟動執行環境；獨立範例與模組測試用來展示各功能切片。
+
+近期路線圖、issue 與元件邊界：[docs/ROADMAP-near-term.md](docs/ROADMAP-near-term.md)
 Game/Scene lifecycle and configuration: [docs/game-runtime.md](docs/game-runtime.md)
-
-### Implemented ✓ | 已實作 ✓
-- [x] Core platform, logging, configuration, memory allocators, and plugin manager
-  核心平台、日誌、設定、記憶體配置器與外掛管理器
-- [x] ECS with archetypes, queries, events, resources, command buffer, and binary world persistence
-  ECS 原型、查詢、事件、資源、指令緩衝區與二進位世界持久化
-- [x] Parallel system scheduling and unit-tested CPU compute backend
-  平行系統排程與具單元測試的 CPU 計算後端
-- [x] NPC behavior slice and procedural world streaming
-  NPC 行為垂直切片與程序化世界串流
-- [x] Optional Vulkan compute backend and ported PotatoEngine utilities
-  可選 Vulkan 計算後端與 PotatoEngine 移植工具
-- [x] C++20 CMake build and standalone Java Web3 agent
-  C++20 CMake 建置與獨立 Java Web3 agent
-- [x] Game executable output at `build/bin/` and CPack ZIP/TGZ distribution
-  遊戲執行檔固定輸出至 `build/bin/`，並支援 CPack ZIP/TGZ 發行套件
-
-### In Progress 🚧 | 進行中 🚧
-- [ ] v0.1 engine productization: fixed-step simulation and complete data module; world save format v1 is documented and validates malformed files (headless ECS + Game/Scene lifecycle and deferred scene switching are available)
-  v0.1 引擎產品化：固定步長模擬與完整資料模組；world save v1 已文件化並驗證損壞檔案（headless ECS、Game/Scene lifecycle 與延後切換場景已可使用）
-- [ ] Rendering, deterministic physics, and full civilization/networking systems; partial installed C++ slices include `SDModel` and `LockstepSync`
-  渲染、決定性物理與完整文明/網路系統仍在進行；已提供可安裝的 `SDModel` 與 `LockstepSync` 部分切片
-- [x] Game/window settings from `engine_config.json` and a user-driven runtime loop
-  從 `engine_config.json` 載入遊戲/視窗設定，並由使用者控制執行主迴圈
-
-### Not Started 📋 | 尚未開始 📋
-- [ ] Editor and modding workflow
-  編輯器與 Mod 工作流程
-- [ ] Cloud/distributed simulation and production-scale content pipeline
-  雲端/分散式模擬與量產級內容管線
 ---
 
 ## Intelligent Quantum GPU Development System (IQGPU) | 智能量子 GPU 開發系統 (IQGPU)
@@ -163,9 +144,9 @@ IQGPU 旨在統一：
 **Status: Experimental / Research**
 **狀態：實驗 / 研究**
 
-IQGPU is currently in the architectural design phase. No quantum hardware is claimed or required. StonePotatoes focuses on **quantum-inspired computing** — algorithms and techniques inspired by quantum mechanics (superposition, probabilistic state spaces, annealing-inspired optimization) running on classical GPU hardware.
+IQGPU is experimental: CPU and optional Vulkan compute backends and probabilistic-state-space examples are implemented, while large-scale GPU agent simulation remains a future goal. No quantum hardware is claimed or required; **quantum-inspired computing** refers to classical algorithms inspired by quantum mechanics.
 
-IQGPU 目前處於架構設計階段。不聲稱也不需要量子硬體。StonePotatoes 專注於 **量子啟發計算** — 在傳統 GPU 硬體上運行的、受量子力學啟發的演算法與技術（疊加、機率狀態空間、退火啟發優化）。
+IQGPU 目前屬實驗性功能：CPU 與可選 Vulkan 計算後端，以及機率狀態空間範例已實作；大規模 GPU 代理模擬仍是未來目標。不聲稱也不需要量子硬體；**量子啟發計算**指在傳統硬體上執行、受量子力學啟發的演算法。
 
 ### Future Compute Abstraction | 未來計算抽象
 
@@ -1133,8 +1114,8 @@ Single-config generators place the executable at `build/bin/StonePotatoes`; Visu
 
 ## Quick Start | 快速開始
 
-**Current Status:** StonePotatoes is in active early development (Phase 1). No playable demo is available yet.
-**目前狀態：** StonePotatoes 處於活躍的早期開發階段（第一階段）。尚無可玩的展示。
+**Current Status:** The engine prototype and installable C++ SDK are available; no integrated playable game demo is available yet. The main executable starts the runtime shell, while examples demonstrate individual systems.
+**目前狀態：** 引擎原型與可安裝 C++ SDK 已可使用；尚無整合式可玩遊戲展示。主執行檔啟動執行環境，獨立範例展示各個系統。
 
 To contribute or experiment:
 
@@ -1162,26 +1143,20 @@ See [ROADMAP.md](ROADMAP.md) for the complete technical roadmap.
 
 - **Phase 0 — Architecture** ✓ (Complete)
   **第 0 階段 — 架構** ✓（完成）
-- **Phase 1 — Core Engine** 🚧 (In Progress)
-  **第 1 階段 — 核心引擎** 🚧（進行中）
-- **Phase 2 — ECS** 📋 (Planned)
-  **第 2 階段 — ECS** 📋（計畫中）
-- **Phase 3 — Rendering** 🚧 (In Progress)
-  **第 3 階段 — 渲染** 🚧（進行中）
-- **Phase 4 — Physics** 🚧 (In Progress)
-  **第 4 階段 — 物理** 🚧（進行中）
-- **Phase 5 — AI Agent** 📋 (Planned)
-  **第 5 階段 — AI 代理** 📋（計畫中）
-- **Phase 6 — World Simulation** 📋 (Planned)
-  **第 6 階段 — 世界模擬** 📋（計畫中）
-- **Phase 7 — Civilization Simulation** 🚧 (In progress: economic, demographic, culture, diplomacy, military, and government-legitimacy slices)
-  **第 7 階段 — 文明模擬** 🚧（進行中：經濟、人口、文化、外交、軍事與政府合法性切片）
-- **Phase 8 — GPU Massive Simulation** 📋 (Planned)
-  **第 8 階段 — GPU 大規模模擬** 📋（計畫中）
-- **Phase 9 — Networking** 📋 (Planned)
-  **第 9 階段 — 網路** 📋（計畫中）
-- **Phase 10 — Editor** 🧪 (The first entity hierarchy and identity inspector slice is implemented; broader editing tools remain planned)
-  **第 10 階段 — 編輯器** 🧪（首個實體階層與 identity inspector 切片已完成；完整編輯工具仍在規劃中）
+- **Phases 1–2 — Core Engine and ECS:** foundational runtime, ECS, game lifecycle, data, and C++ SDK are implemented; full productization remains.
+  **第 1–2 階段 — 核心引擎與 ECS：** 執行環境、ECS、遊戲生命週期、資料模組與 C++ SDK 基礎已實作；產品化仍在進行。
+- **Phases 3–4 — Rendering and Physics:** core vertical slices are implemented; complete production systems remain.
+  **第 3–4 階段 — 渲染與物理：** 核心垂直切片已實作；完整產品級系統仍未完成。
+- **Phases 5–6 — AI and World Simulation:** NPC behavior and procedural streaming slices exist; full agent and world simulation remain.
+  **第 5–6 階段 — AI 與世界模擬：** 已有 NPC 行為與程序化串流切片；完整代理與世界模擬仍未完成。
+- **Phase 7 — Civilization:** multiple installable models exist; [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) tracks remaining systems and integration.
+  **第 7 階段 — 文明模擬：** 已有多個可安裝模型；剩餘系統與整合由 [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) 追蹤。
+- **Phase 8 — GPU Massive Simulation:** compute backends exist; large-scale GPU agent simulation is not implemented.
+  **第 8 階段 — GPU 大規模模擬：** 已有計算後端；尚未實作大規模 GPU 代理模擬。
+- **Phase 9 — Networking:** the lockstep synchronization core is implemented; transport and recovery remain.
+  **第 9 階段 — 網路：** lockstep 同步核心已實作；傳輸與復原機制仍未完成。
+- **Phase 10 — Editor:** entity hierarchy and identity inspection are implemented; broader authoring tools remain.
+  **第 10 階段 — 編輯器：** 實體階層與身分檢視已實作；更完整的內容編輯工具仍未完成。
 - **Phase 11 — Mod System** 📋 (Planned)
   **第 11 階段 — Mod 系統** 📋（計畫中）
 - **Phase 12 — Cloud/Distributed Simulation** 📋 (Planned)
