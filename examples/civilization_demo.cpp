@@ -20,8 +20,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Civ = StonePotatoes::Civilization;
@@ -31,12 +33,26 @@ namespace {
 constexpr std::uint32_t kSeed = 0x5eed142U;
 constexpr int kTermMonths = 4;
 constexpr int kGameMonths = 12;
+constexpr std::size_t kMaxSaveCommands = 256;
+constexpr std::size_t kMaxSaveBytes = 64 * 1024;
+constexpr const char* kSavePath = "riverlands-save.txt";
 
 enum class Order {
     Balanced,
     Harvest,
     ExportGrain,
     Recruit,
+};
+
+enum class CommandType {
+    Advance,
+    SignPeacePact,
+};
+
+struct DemoCommand {
+    CommandType type = CommandType::Advance;
+    Order order = Order::Balanced;
+    int leaderIndex = 0;
 };
 
 const char* OrderName(Order order) {
@@ -66,6 +82,7 @@ struct CivilizationGame {
     bool won = false;
     std::vector<std::string> history;
     std::vector<std::string> events;
+    std::vector<DemoCommand> commands;
 
     CivilizationGame() {
         Civ::Population::RegionalPopulationConfig populationConfig;
@@ -235,42 +252,274 @@ struct CivilizationGame {
     }
 };
 
-std::vector<std::string> Play(const std::vector<Order>& orders) {
-    CivilizationGame game;
-    const std::vector<std::string> leaders = {"North Assembly", "South Assembly"};
-    for (std::size_t i = 0; i < orders.size() && !game.finished; ++i) {
-        game.Advance(orders[i], leaders[i % leaders.size()]);
+bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
+                  bool record) {
+    if (game.finished) return false;
+    if (command.type == CommandType::SignPeacePact) {
+        const bool signedPact = game.treaties.Sign(
+            Civ::Diplomacy::TreatyType::NonAggressionPact, 0, 1, 6);
+        game.events.push_back(signedPact ? "A new peace pact was signed."
+                                         : "A peace pact is already active.");
+    } else if (command.type == CommandType::Advance) {
+        const int order = static_cast<int>(command.order);
+        if (order < static_cast<int>(Order::Balanced) ||
+            order > static_cast<int>(Order::Recruit) ||
+            command.leaderIndex < 0 || command.leaderIndex > 1) {
+            return false;
+        }
+        const char* leaders[] = {"North Assembly", "South Assembly"};
+        game.Advance(command.order, leaders[command.leaderIndex]);
+    } else {
+        return false;
     }
+    if (record) game.commands.push_back(command);
+    return true;
+}
+
+bool ReplayCommands(const std::vector<DemoCommand>& commands,
+                    CivilizationGame& restored) {
+    if (commands.size() > kMaxSaveCommands) return false;
+    CivilizationGame candidate;
+    for (const auto& command : commands) {
+        if (!ApplyCommand(candidate, command, false)) return false;
+    }
+    candidate.commands = commands;
+    restored = std::move(candidate);
+    return true;
+}
+
+std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
+    std::ostringstream output;
+    output << "STONEPOTATOES_RIVERLANDS\n1\n" << kSeed << '\n'
+           << commands.size() << '\n';
+    for (const auto& command : commands) {
+        if (command.type == CommandType::Advance) {
+            output << "A " << static_cast<int>(command.order) << ' '
+                   << command.leaderIndex << '\n';
+        } else {
+            output << "P\n";
+        }
+    }
+    return output.str();
+}
+
+bool DeserializeCommands(const std::string& text,
+                         std::vector<DemoCommand>& commands) {
+    if (text.size() > kMaxSaveBytes) return false;
+    std::istringstream input(text);
+    std::string magic;
+    int version = 0;
+    std::uint32_t seed = 0;
+    std::size_t count = 0;
+    if (!(input >> magic >> version >> seed >> count) ||
+        magic != "STONEPOTATOES_RIVERLANDS" || version != 1 ||
+        seed != kSeed || count > kMaxSaveCommands) {
+        return false;
+    }
+    std::vector<DemoCommand> parsed;
+    parsed.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        char type = '\0';
+        if (!(input >> type)) return false;
+        if (type == 'A') {
+            int order = -1;
+            int leader = -1;
+            if (!(input >> order >> leader) || order < 0 ||
+                order > static_cast<int>(Order::Recruit) ||
+                leader < 0 || leader > 1) {
+                return false;
+            }
+            parsed.push_back({CommandType::Advance,
+                              static_cast<Order>(order), leader});
+        } else if (type == 'P') {
+            parsed.push_back({CommandType::SignPeacePact,
+                              Order::Balanced, 0});
+        } else {
+            return false;
+        }
+    }
+    std::string extra;
+    if (input >> extra) return false;
+    commands = std::move(parsed);
+    return true;
+}
+
+bool RestoreFromText(const std::string& text, CivilizationGame& game) {
+    std::vector<DemoCommand> commands;
+    CivilizationGame candidate;
+    if (!DeserializeCommands(text, commands) ||
+        !ReplayCommands(commands, candidate)) {
+        return false;
+    }
+    game = std::move(candidate);
+    return true;
+}
+
+bool SaveGame(const CivilizationGame& game, std::string& status) {
+    if (game.commands.size() > kMaxSaveCommands) {
+        status = "Save failed: too many recorded actions.";
+        return false;
+    }
+    std::ofstream file(kSavePath, std::ios::binary | std::ios::trunc);
+    if (!file) {
+        status = std::string("Save failed: cannot write ") + kSavePath;
+        return false;
+    }
+    file << SerializeCommands(game.commands);
+    file.flush();
+    if (!file) {
+        status = "Save failed while writing the action log.";
+        return false;
+    }
+    status = std::string("Saved to ") + kSavePath;
+    return true;
+}
+
+bool LoadGame(CivilizationGame& game, std::string& status) {
+    std::ifstream file(kSavePath, std::ios::binary);
+    if (!file) {
+        status = std::string("Load failed: cannot read ") + kSavePath;
+        return false;
+    }
+    file.seekg(0, std::ios::end);
+    const std::streamoff fileSize = file.tellg();
+    if (fileSize < 0 || static_cast<std::uint64_t>(fileSize) > kMaxSaveBytes) {
+        status = "Load failed: invalid, unsupported, or incomplete save.";
+        return false;
+    }
+    std::string text(static_cast<std::size_t>(fileSize), '\0');
+    file.seekg(0, std::ios::beg);
+    file.read(text.data(), static_cast<std::streamsize>(text.size()));
+    if (file.gcount() != static_cast<std::streamsize>(text.size()) ||
+        !RestoreFromText(text, game)) {
+        status = "Load failed: invalid, unsupported, or incomplete save.";
+        return false;
+    }
+    status = std::string("Loaded and replayed ") +
+             std::to_string(game.commands.size()) + " commands from " + kSavePath;
+    return true;
+}
+
+std::vector<std::string> DescribeGame(const CivilizationGame& game) {
     std::vector<std::string> result = game.history;
     result.insert(result.end(), game.events.begin(), game.events.end());
+    std::ostringstream final;
+    final.precision(9);
+    final << "state=" << game.month << ':' << game.Population(0) << ':'
+          << game.Population(1) << ':' << game.Stock(0) << ':' << game.Stock(1)
+          << ':' << game.Treasury(0) << ':' << game.Treasury(1) << ':'
+          << game.Currency(0) << ':' << game.Currency(1) << ':'
+          << game.Troops(0) << ':' << game.Troops(1) << ':'
+          << game.northArmy.Stock(Civ::Military::MilitarySupplyStockName()) << ':'
+          << game.southArmy.Stock(Civ::Military::MilitarySupplyStockName()) << ':'
+          << game.Trait(0) << ':' << game.Trait(1) << ':'
+          << game.culture.Stock(Civ::Culture::CultureTraitStockName(0, 1)) << ':'
+          << game.culture.Stock(Civ::Culture::CultureTraitStockName(1, 1)) << ':'
+          << game.diplomacy.Stock(Civ::Diplomacy::RelationStockName(0, 1)) << ':'
+          << game.politics.leadership.officeHolderId << ':'
+          << game.politics.history.size() << ':'
+          << game.politics.term.monthsServed << ':'
+          << game.politics.term.monthsPastDue << ':'
+          << game.politics.term.electionDue << ':'
+          << game.treaties.ActiveTreaties().size();
+    for (const auto& treaty : game.treaties.ActiveTreaties()) {
+        final << ':' << treaty.factionA << ':' << treaty.factionB << ':'
+              << static_cast<int>(treaty.type) << ':' << treaty.monthsRemaining;
+    }
+    result.push_back(final.str());
     result.push_back(game.finished && game.won ? "result=victory" :
                      game.finished ? "result=defeat" : "result=incomplete");
     return result;
 }
 
 int RunSmoke(bool expectVictory) {
-    std::vector<Order> orders(kGameMonths, Order::Balanced);
-    if (!expectVictory) std::fill(orders.begin(), orders.end(), Order::ExportGrain);
-    const auto first = Play(orders);
-    const auto replay = Play(orders);
-    if (first != replay) {
-        std::fprintf(stderr, "civilization demo replay was not deterministic\n");
-        return 1;
+    CivilizationGame original;
+    for (int month = 0; month < kGameMonths && !original.finished; ++month) {
+        const Order order = expectVictory ? Order::Balanced : Order::ExportGrain;
+        if (!ApplyCommand(original,
+                {CommandType::Advance, order, month % 2}, true)) {
+            return 1;
+        }
+        if (expectVictory && month == 5 && !original.finished &&
+            !ApplyCommand(original,
+                {CommandType::SignPeacePact, Order::Balanced, 0}, true)) {
+            return 1;
+        }
     }
-    const std::string expected = expectVictory ? "result=victory" : "result=defeat";
-    if (first.empty() || first.back() != expected) {
-        std::fprintf(stderr, "civilization demo smoke expected %s, got %s\n",
-                     expected.c_str(), first.empty() ? "no result" : first.back().c_str());
-        for (const auto& line : first) std::fprintf(stderr, "%s\n", line.c_str());
+    const bool expectedVictory = expectVictory;
+    if (!original.finished || original.won != expectedVictory) {
+        std::fprintf(stderr, "civilization demo smoke ended in the wrong state\n");
         return 2;
     }
-    std::printf("civilization_demo_smoke seed=%u entries=%zu deterministic=yes %s\n",
-                kSeed, first.size(), expected.c_str());
+
+    const std::string save = SerializeCommands(original.commands);
+    CivilizationGame restored;
+    if (!RestoreFromText(save, restored) ||
+        DescribeGame(original) != DescribeGame(restored)) {
+        std::fprintf(stderr, "civilization demo save/replay did not restore the same state\n");
+        return 3;
+    }
+
+    std::vector<std::string> invalidSaves;
+    std::string badVersion = save;
+    const auto versionLine = badVersion.find('\n') + 1;
+    const auto versionEnd = badVersion.find('\n', versionLine);
+    badVersion.replace(versionLine, versionEnd - versionLine, "99");
+    invalidSaves.push_back(std::move(badVersion));
+    invalidSaves.push_back(save.substr(0, save.size() > 3 ? save.size() - 3 : 0));
+    invalidSaves.push_back(save + "unexpected-data\n");
+    invalidSaves.push_back(std::string(kMaxSaveBytes + 1, 'x'));
+    const auto countLine = badVersion.find('\n', versionEnd + 1);
+    const auto countEnd = badVersion.find('\n', countLine + 1);
+    std::string oversizedCount = save;
+    const auto countStart = oversizedCount.find('\n',
+        oversizedCount.find('\n', oversizedCount.find('\n') + 1) + 1) + 1;
+    const auto savedCountEnd = oversizedCount.find('\n', countStart);
+    if (countEnd != std::string::npos && savedCountEnd != std::string::npos) {
+        oversizedCount.replace(countStart, savedCountEnd - countStart, "999");
+        invalidSaves.push_back(std::move(oversizedCount));
+    }
+    const auto firstAction = save.find("A ");
+    if (firstAction != std::string::npos) {
+        std::string invalidOrder = save;
+        const auto firstOrder = firstAction + 2;
+        const auto orderEnd = invalidOrder.find(' ', firstOrder);
+        invalidOrder.replace(firstOrder, orderEnd - firstOrder, "99");
+        invalidSaves.push_back(std::move(invalidOrder));
+    }
+    const auto savedState = DescribeGame(restored);
+    for (const auto& invalid : invalidSaves) {
+        if (RestoreFromText(invalid, restored) ||
+            DescribeGame(restored) != savedState) {
+            std::fprintf(stderr, "invalid save was accepted or changed the active game\n");
+            return 4;
+        }
+    }
+
+    // A partial restore must accept further commands and match a direct run.
+    std::vector<DemoCommand> partial(original.commands.begin(),
+        original.commands.begin() + std::min<std::size_t>(2, original.commands.size()));
+    CivilizationGame continued;
+    CivilizationGame direct;
+    const DemoCommand continuation{CommandType::Advance, Order::Harvest, 1};
+    partial.push_back(continuation);
+    if (!ReplayCommands(partial, direct) ||
+        !RestoreFromText(SerializeCommands(
+            std::vector<DemoCommand>(partial.begin(), partial.end() - 1)), continued) ||
+        !ApplyCommand(continued, continuation, true) ||
+        DescribeGame(direct) != DescribeGame(continued)) {
+        std::fprintf(stderr, "loaded civilization demo could not continue deterministically\n");
+        return 5;
+    }
+
+    std::printf("civilization_demo_save_smoke seed=%u commands=%zu replay=identical invalid_saves=rejected result=%s\n",
+                kSeed, original.commands.size(), expectedVictory ? "victory" : "defeat");
     return 0;
 }
 
 void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
               CivilizationGame& game, Order& order, int& leaderIndex) {
+    static std::string saveStatus = std::string("Save path: ") + kSavePath;
     const float northRadius = 10.0f + std::sqrt(std::max(game.Population(0), 0.0f)) * 0.25f;
     const float southRadius = 10.0f + std::sqrt(std::max(game.Population(1), 0.0f)) * 0.25f;
     const float northTrait = std::clamp(game.Trait(0), 0.0f, 1.0f);
@@ -307,15 +556,17 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Your election choice", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished && ImGui::Button("Advance one month")) {
-        game.Advance(order, leaders[leaderIndex]);
+        ApplyCommand(game, {CommandType::Advance, order, leaderIndex}, true);
     }
     ImGui::SameLine();
     if (!game.finished && ImGui::Button("Sign 6-month peace pact")) {
-        const bool signedPact = game.treaties.Sign(
-            Civ::Diplomacy::TreatyType::NonAggressionPact, 0, 1, 6);
-        game.events.push_back(signedPact ? "A new peace pact was signed."
-                                         : "A peace pact is already active.");
+        ApplyCommand(game,
+            {CommandType::SignPeacePact, Order::Balanced, 0}, true);
     }
+    if (ImGui::Button("Save")) SaveGame(game, saveStatus);
+    ImGui::SameLine();
+    if (ImGui::Button("Load and replay")) LoadGame(game, saveStatus);
+    ImGui::TextWrapped("%s", saveStatus.c_str());
     if (game.finished) {
         ImGui::Separator();
         ImGui::TextColored(game.won ? ImVec4(0.3f, 0.9f, 0.4f, 1.0f)
