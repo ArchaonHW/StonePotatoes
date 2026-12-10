@@ -100,6 +100,11 @@ target_link_libraries(StonePotatoesScaleTests
         StonePotatoesGPU
         Threads::Threads
 )
+target_compile_definitions(StonePotatoesScaleTests PRIVATE
+    STONEPOTATOES_BUILD_CONFIG="$<CONFIG>")
+if(WIN32)
+    target_link_libraries(StonePotatoesScaleTests PRIVATE Psapi)
+endif()
 
 add_test(NAME scale_unit COMMAND StonePotatoesScaleTests)
 

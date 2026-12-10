@@ -1196,6 +1196,9 @@ This roadmap breaks down the development of StonePotatoes into 14 phases, from i
 **Goal:** Implement civilization simulation with political, economic, military, and cultural systems.
 **目標：** 實作文明模擬，具備政治、經濟、軍事和文化系統。
 
+**Current status (2026-12-11):** The installable C++ API now has a deterministic headless consumer scenario spanning two regions and 12 monthly turns across population, trade/currency, culture, diplomacy, military logistics, and elections. It records and replays each turn with fixed-seed equality and state-invariant checks. This remains an integration acceptance scenario, not a playable civilization demo; Phase 7 and Issue #13 remain open. CI also reports a 10,000-NPC + 10,000-food spatial-grid benchmark (10 ticks) with a 2,000 ms/tick and 512 MiB peak-working-set guardrail.
+**目前狀態（2026-12-11）：** 可安裝的 C++ API 已有 headless consumer 情境，串接兩區域、12 個月的人口、貿易／貨幣、文化、外交、軍事補給與選舉；逐月記錄並以固定 seed 重播比對，檢查狀態不變量。這是整合驗收情境，**不是可玩的文明 demo**；Phase 7 與 Issue #13 仍開放。CI 另回報一萬 NPC + 一萬食物的空間格基準（10 ticks），自動預算為每 tick 2,000 ms 及 512 MiB peak working set。
+
 **Duration:** 12-16 weeks
 **持續時間：** 12-16 週
 
