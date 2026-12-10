@@ -35,6 +35,7 @@ namespace {
 constexpr std::uint32_t kSeed = 0x5eed142U;
 constexpr int kTermMonths = 4;
 constexpr int kGameMonths = 12;
+constexpr float kSupplyPerTroopPerMonth = 0.1f;
 constexpr int kSaveFormatVersion = 2;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
@@ -100,6 +101,10 @@ struct CivilizationGame {
     bool atWar = false;
     bool battleResolved = false;
     bool battleOngoing = false;
+    float northCombatReadiness = 1.0f;
+    float southCombatReadiness = 1.0f;
+    float northBattleSupplyUpkeep = 0.0f;
+    float southBattleSupplyUpkeep = 0.0f;
     Civ::Military::BattleResult openingBattle;
     std::vector<std::string> history;
     std::vector<std::string> events;
@@ -158,7 +163,7 @@ struct CivilizationGame {
         armyConfig.initialSupplies = 800.0f;
         armyConfig.monthlyRecruitment = 4.0f;
         armyConfig.monthlySupplyProduction = 30.0f;
-        armyConfig.supplyPerTroopPerMonth = 0.1f;
+        armyConfig.supplyPerTroopPerMonth = kSupplyPerTroopPerMonth;
         armyConfig.baseAttritionRatePerMonth = 0.002f;
         northArmy = Civ::Military::BuildMilitaryLogisticsModel(armyConfig);
         armyConfig.initialTroops = 140.0f;
@@ -201,6 +206,24 @@ struct CivilizationGame {
         engagement.defenderDamagePerUnit = 0.10f;
         engagement.attackerDurability = 4.0f;
         engagement.defenderDurability = 4.0f;
+        const float attackerSupplyDemand = engagement.attackerUnits *
+            kSupplyPerTroopPerMonth;
+        const float defenderSupplyDemand = engagement.defenderUnits *
+            kSupplyPerTroopPerMonth;
+        const float attackerReserve = northArmy.Stock(
+            Civ::Military::MilitarySupplyStockName());
+        const float defenderReserve = southArmy.Stock(
+            Civ::Military::MilitarySupplyStockName());
+        northCombatReadiness = attackerSupplyDemand > 0.0f
+            ? std::clamp(attackerReserve / attackerSupplyDemand, 0.5f, 1.0f)
+            : 1.0f;
+        southCombatReadiness = defenderSupplyDemand > 0.0f
+            ? std::clamp(defenderReserve / defenderSupplyDemand, 0.5f, 1.0f)
+            : 1.0f;
+        northBattleSupplyUpkeep = attackerSupplyDemand;
+        southBattleSupplyUpkeep = defenderSupplyDemand;
+        engagement.attackerMoraleFactor = northCombatReadiness;
+        engagement.defenderMoraleFactor = southCombatReadiness;
         const auto volley = Civ::Military::ResolveEngagement(engagement);
         openingBattle.attackerLosses += volley.attackerLosses;
         openingBattle.defenderLosses += volley.defenderLosses;
@@ -211,13 +234,20 @@ struct CivilizationGame {
             Civ::Military::MilitaryTroopStockName(), -volley.attackerLosses);
         southArmy.AddEvent(southArmy.Month(),
             Civ::Military::MilitaryTroopStockName(), -volley.defenderLosses);
+        northArmy.AddEvent(northArmy.Month(),
+            Civ::Military::MilitarySupplyStockName(), -northBattleSupplyUpkeep);
+        southArmy.AddEvent(southArmy.Month(),
+            Civ::Military::MilitarySupplyStockName(), -southBattleSupplyUpkeep);
 
         std::ostringstream event;
         event << "Battle round " << openingBattle.roundsCompleted
               << ": Northland lost " << std::fixed << std::setprecision(1)
               << volley.attackerLosses << " troops; Southbank lost "
               << volley.defenderLosses
-              << ". Casualties apply on the next monthly Advance.";
+              << ". Readiness " << northCombatReadiness << '/'
+              << southCombatReadiness << "; battle rations "
+              << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
+              << " queued for the next monthly Advance.";
         events.push_back(event.str());
         if (openingBattle.survivingAttackers <= 0.0f ||
             openingBattle.survivingDefenders <= 0.0f) {
@@ -612,6 +642,9 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.Troops(0) << ':' << game.Troops(1) << ':'
           << game.northArmy.Stock(Civ::Military::MilitarySupplyStockName()) << ':'
           << game.southArmy.Stock(Civ::Military::MilitarySupplyStockName()) << ':'
+          << game.northCombatReadiness << ':' << game.southCombatReadiness << ':'
+          << game.northBattleSupplyUpkeep << ':'
+          << game.southBattleSupplyUpkeep << ':'
           << game.Trait(0) << ':' << game.Trait(1) << ':'
           << game.culture.Stock(Civ::Culture::CultureTraitStockName(0, 1)) << ':'
           << game.culture.Stock(Civ::Culture::CultureTraitStockName(1, 1)) << ':'
@@ -894,10 +927,12 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     ImGui::Text("Currency supply %.0f / %.0f",
         game.Currency(0), game.Currency(1));
     ImGui::Separator();
-    ImGui::Text("Northland  population %.0f  grain %.0f  treasury %.0f  troops %.0f",
-        game.Population(0), game.Stock(0), game.Treasury(0), game.Troops(0));
-    ImGui::Text("Southbank  population %.0f  grain %.0f  treasury %.0f  troops %.0f",
-        game.Population(1), game.Stock(1), game.Treasury(1), game.Troops(1));
+    ImGui::Text("Northland  population %.0f  grain %.0f  treasury %.0f  troops %.0f  supplies %.0f",
+        game.Population(0), game.Stock(0), game.Treasury(0), game.Troops(0),
+        game.northArmy.Stock(Civ::Military::MilitarySupplyStockName()));
+    ImGui::Text("Southbank  population %.0f  grain %.0f  treasury %.0f  troops %.0f  supplies %.0f",
+        game.Population(1), game.Stock(1), game.Treasury(1), game.Troops(1),
+        game.southArmy.Stock(Civ::Military::MilitarySupplyStockName()));
     ImGui::Text("Culture %.2f / %.2f  |  Relation %.2f  |  Pacts %zu",
         game.Trait(0), game.Trait(1),
         game.diplomacy.Stock(Civ::Diplomacy::RelationStockName(0, 1)),
