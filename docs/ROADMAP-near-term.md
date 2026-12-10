@@ -15,6 +15,7 @@
 | 文明 demo 存檔與恢復（Issue #144、#146） | `examples/civilization_demo.cpp` | 版本化 seed/指令 log，可載入後重播恢復並繼續；headless smoke 實際測試磁碟往返、壞檔不覆蓋局面，結束清除暫存檔；未知版本、非法/截斷/過大存檔安全拒絕 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 選舉提示（Issue #148） | `examples/civilization_demo.cpp` | 顯示任期進度與選舉倒數，標明候選人選擇只在任期到期時生效；headless smoke 驗證倒數及到期前/到期時的領袖結果 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 選舉結果（Issue #150） | `examples/civilization_demo.cpp` | 事件與 UI 顯示勝者和總票數；headless smoke 驗證領袖、票數及事件紀錄 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 政策影響預覽（Issue #152） | `examples/civilization_demo.cpp` | 複製目前模型狀態預演下次推進，顯示兩區人口、糧食、國庫與兵力變化；Smoke 驗證不改正式狀態且預估與實際結果一致 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |
