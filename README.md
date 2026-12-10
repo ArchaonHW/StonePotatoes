@@ -455,6 +455,8 @@ The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can
 continue from the restored turn. CI runs `--smoke` and `--smoke-loss` without
 opening a window, including save/replay and malformed-save checks.
+Those smoke runs write and reload temporary save files, reject a corrupted file
+without changing the active game, and remove the temporary files on exit.
 The diplomacy slice also includes deterministic, caller-configured treaty offer
 scoring with resource-bounded counteroffers; it does not sign treaties or use an
 external AI service. Detailed government taxonomies,
