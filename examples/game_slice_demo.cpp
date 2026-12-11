@@ -41,6 +41,7 @@ struct Crystal {
 struct Crate {};
 struct PressureSwitch {};
 struct Gate {};
+struct ExitPortal {};
 
 struct GameInput {
     float x = 0.0f;
@@ -51,6 +52,7 @@ struct GameInput {
 struct GameProgress {
     int collected = 0;
     int total = kPickupCount;
+    bool won = false;
 };
 
 class CollectScene final : public StonePotatoes::Game::Scene {
@@ -61,6 +63,7 @@ public:
         world.RegisterComponent<Crate>("GameSliceCrate");
         world.RegisterComponent<PressureSwitch>("GameSlicePressureSwitch");
         world.RegisterComponent<Gate>("GameSliceGate");
+        world.RegisterComponent<ExitPortal>("GameSliceExitPortal");
         world.GetResourceManager().Insert<GameInput>();
         world.GetResourceManager().Insert<GameProgress>();
 
@@ -83,7 +86,10 @@ public:
         AddWall(world, pressureSwitch, {{3.0f, 3.0f}}, {{0.6f, 0.6f}});
         gate = world.CreateEntity();
         world.AddComponent(gate, Gate{});
-        AddWall(world, gate, {{6.0f, 3.0f}}, {{0.25f, 1.2f}});
+        AddWall(world, gate, {{6.0f, 0.0f}}, {{0.25f, 8.0f}});
+        const Entity exit = world.CreateEntity();
+        world.AddComponent(exit, ExitPortal{});
+        world.AddComponent(exit, Transform2D{{8.0f, 3.0f}});
         mContactHandler = world.GetEventBus().Subscribe<
             StonePotatoes::Physics::PhysicsContactEvent>(
                 [this, &world](const StonePotatoes::Physics::PhysicsContactEvent& event) {
@@ -127,9 +133,10 @@ public:
             if (auto* switchTransform = world.GetComponent<Transform2D>(pressureSwitch))
                 switchTransform->position = {3.0f, 3.0f};
             if (auto* gateTransform = world.GetComponent<Transform2D>(gate))
-                gateTransform->position = {6.0f, 3.0f};
+                gateTransform->position = {6.0f, 0.0f};
             mSwitchActivated = false;
             progress->collected = 0;
+            progress->won = false;
             world.ForEach<Crystal>([](Entity, Crystal& crystal) {
                 crystal.collected = false;
             });
@@ -152,6 +159,17 @@ public:
                 ++progress->collected;
             }
         });
+        if (progress->collected == progress->total && mSwitchActivated) {
+            world.ForEach<ExitPortal>([&](Entity entity, ExitPortal&) {
+                const auto* portal = world.GetComponent<Transform2D>(entity);
+                if (!portal) return;
+                const float dx = transform->position.x - portal->position.x;
+                const float dy = transform->position.y - portal->position.y;
+                if (dx * dx + dy * dy <= kPickupRadiusSquared)
+                    progress->won = true;
+            });
+        }
+        if (progress->won) body->velocity = {};
     }
 
     bool exited = false;
@@ -205,14 +223,8 @@ bool RunSmoke() {
         for (int frame = 0; frame < 10; ++frame) runtime.Update(0.1f);
     }
     const auto* player = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
-    const bool reachedGoal = progress->collected == kPickupCount && player &&
-        std::fabs(player->position.x - 7.0f) <= 0.7f;
-    input->x = 1.0f;
-    for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
-    const bool boundaryHeld = player && player->position.x <= 9.56f &&
-        player->position.x >= 9.0f;
-    input->x = 0.0f;
-
+    const bool gateBlocksExit = progress->collected == kPickupCount && player &&
+        player->position.x >= 5.2f && player->position.x <= 5.5f && !progress->won;
     auto* playerBody = runtime.GetWorld().GetComponent<RigidBody2D>(sceneView->player);
     auto* playerTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
     auto* crateTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->crate);
@@ -226,10 +238,25 @@ bool RunSmoke() {
     const auto* gateTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->gate);
     const bool switchOpenedGate = sceneView->IsSwitchActivated() &&
         gateTransform && gateTransform->position.y > 10.0f;
-
+    if (playerBody && playerTransform) {
+        playerBody->velocity = {};
+        playerTransform->position = {-8.0f, 0.0f};
+    }
+    input->x = 1.0f;
+    for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
+    const bool boundaryHeld = player && player->position.x <= 9.56f &&
+        player->position.x >= 9.0f;
+    if (playerBody && playerTransform) {
+        playerBody->velocity = {};
+        playerTransform->position = {8.0f, 3.0f};
+    }
     input->x = 0.0f;
+    runtime.Update(0.1f);
+    const bool exitWins = progress->won;
     input->restart = true;
     runtime.Update(0.1f);
+    const bool restartClearsWin = !progress->won && progress->collected == 0;
+    input->x = 0.0f;
     int availableCrystals = 0;
     runtime.GetWorld().ForEach<Crystal>([&](Entity, Crystal& crystal) {
         if (!crystal.collected) ++availableCrystals;
@@ -242,13 +269,15 @@ bool RunSmoke() {
         std::fabs(crateTransform->position.x) < 0.001f &&
         std::fabs(crateTransform->position.y - 3.0f) < 0.001f;
     const bool mechanismReset = !sceneView->IsSwitchActivated() &&
-        gateTransform && std::fabs(gateTransform->position.y - 3.0f) < 0.001f;
-    if (!reachedGoal || !boundaryHeld || !crateMoved || !switchOpenedGate ||
+        gateTransform && std::fabs(gateTransform->position.y) < 0.001f;
+    if (!gateBlocksExit || !boundaryHeld || !crateMoved || !switchOpenedGate ||
+        !exitWins || !restartClearsWin ||
         !crateReset || !mechanismReset ||
         !restartWorked || !sceneView->exited) {
         std::fprintf(stderr,
-            "game slice smoke failed: goal=%d boundary=%d crate=%d switch_gate=%d crate_reset=%d mechanism_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
-            reachedGoal, boundaryHeld, crateMoved, switchOpenedGate,
+            "game slice smoke failed: gate_blocks=%d boundary=%d crate=%d switch_gate=%d exit_wins=%d restart_clears_win=%d crate_reset=%d mechanism_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
+            gateBlocksExit, boundaryHeld, crateMoved, switchOpenedGate,
+            exitWins, restartClearsWin,
             crateReset, mechanismReset, restartWorked,
             sceneView->exited, progress->collected,
             progress->total, availableCrystals,
@@ -329,20 +358,33 @@ int main(int argc, char** argv) {
                     ? glm::vec3{0.2f, 1.0f, 0.35f}
                     : glm::vec3{1.0f, 0.25f, 0.2f});
         });
-        if (!sceneView->IsSwitchActivated())
-            renderer.DrawPoint(6.0f, 3.0f, 2.0f, {0.65f, 0.7f, 0.8f});
-
         const auto* progress =
             runtime.GetWorld().GetResourceManager().Get<GameProgress>();
+        if (!sceneView->IsSwitchActivated()) {
+            for (float y = -6.0f; y <= 6.0f; y += 1.5f)
+                renderer.DrawPoint(6.0f, y, 1.8f, {0.65f, 0.7f, 0.8f});
+        }
+        runtime.GetWorld().ForEach<ExitPortal>([&](Entity entity, ExitPortal&) {
+            const auto* portal = runtime.GetWorld().GetComponent<Transform2D>(entity);
+            if (portal) renderer.DrawPoint(portal->position.x, portal->position.y,
+                2.2f, progress && progress->won
+                    ? glm::vec3{0.2f, 1.0f, 0.35f}
+                    : glm::vec3{0.25f, 0.75f, 1.0f});
+        });
+
         renderer.BeginImGui();
         ImGui::Begin("Crystal Run");
         ImGui::Text("Crystals: %d / %d", progress->collected, progress->total);
         ImGui::Text("WASD: move    R: restart");
-        ImGui::Text("Push the crate onto the red switch to open the gate.");
+        ImGui::Text("Collect crystals, open the gate, then reach the portal.");
         ImGui::Text("Gate: %s", sceneView->IsSwitchActivated() ? "open" : "closed");
-        ImGui::TextWrapped(progress->collected == progress->total
-            ? "All crystals collected! Press R to play again."
-            : "Collect all three crystals to finish the level.");
+        ImGui::TextWrapped(progress->won
+            ? "Level complete! Press R to play again."
+            : progress->collected < progress->total
+                ? "Objective 1/3: collect all three crystals."
+                : !sceneView->IsSwitchActivated()
+                    ? "Objective 2/3: push the crate onto the red switch."
+                    : "Objective 3/3: reach the blue portal beyond the gate.");
         ImGui::End();
         renderer.EndImGui();
         renderer.EndFrame();
