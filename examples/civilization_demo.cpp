@@ -77,6 +77,26 @@ const char* BattleStanceName(BattleStance stance) {
     return "Balanced";
 }
 
+struct BattleStanceDecision {
+    BattleStance stance = BattleStance::Balanced;
+    const char* reason = "no decisive force or supply edge";
+};
+
+BattleStanceDecision ChooseSouthbankStance(float northForce,
+                                            float southForce,
+                                            float supplyReadiness) {
+    if (supplyReadiness < 0.75f) {
+        return {BattleStance::Defensive, "low supply reserve"};
+    }
+    if (southForce < northForce * 0.8f) {
+        return {BattleStance::Defensive, "outnumbered"};
+    }
+    if (supplyReadiness >= 1.0f && southForce > northForce * 1.15f) {
+        return {BattleStance::Aggressive, "force advantage and full supplies"};
+    }
+    return {BattleStance::Balanced, "no decisive force or supply edge"};
+}
+
 struct RegionMonthlyProjection {
     float population = 0.0f;
     float grain = 0.0f;
@@ -119,6 +139,8 @@ struct CivilizationGame {
     bool battleResolved = false;
     bool battleOngoing = false;
     BattleStance battleStance = BattleStance::Balanced;
+    BattleStance southBattleStance = BattleStance::Balanced;
+    std::string southBattleStanceReason = "no engagement yet";
     float northCombatReadiness = 1.0f;
     float southCombatReadiness = 1.0f;
     float northBattleSupplyUpkeep = 0.0f;
@@ -240,6 +262,11 @@ struct CivilizationGame {
             : 1.0f;
         northBattleSupplyUpkeep = attackerSupplyDemand;
         southBattleSupplyUpkeep = defenderSupplyDemand;
+        const auto southDecision = ChooseSouthbankStance(
+            engagement.attackerUnits, engagement.defenderUnits,
+            southCombatReadiness);
+        southBattleStance = southDecision.stance;
+        southBattleStanceReason = southDecision.reason;
         engagement.attackerMoraleFactor = northCombatReadiness;
         engagement.defenderMoraleFactor = southCombatReadiness;
         switch (battleStance) {
@@ -252,6 +279,18 @@ struct CivilizationGame {
         case BattleStance::Defensive:
             engagement.attackerDamagePerUnit *= 0.75f;
             engagement.attackerTerrainDamageReduction = 0.25f;
+            break;
+        }
+        switch (southBattleStance) {
+        case BattleStance::Balanced:
+            break;
+        case BattleStance::Aggressive:
+            engagement.defenderDamagePerUnit *= 1.25f;
+            engagement.defenderDurability *= 0.8f;
+            break;
+        case BattleStance::Defensive:
+            engagement.defenderDamagePerUnit *= 0.75f;
+            engagement.defenderTerrainDamageReduction = 0.25f;
             break;
         }
         const auto volley = Civ::Military::ResolveEngagement(engagement);
@@ -275,7 +314,9 @@ struct CivilizationGame {
               << volley.attackerLosses << " troops; Southbank lost "
               << volley.defenderLosses
               << ". Stance " << BattleStanceName(battleStance)
-              << "; readiness " << northCombatReadiness << '/'
+              << "; Southbank AI " << BattleStanceName(southBattleStance)
+              << " (" << southBattleStanceReason << "); readiness "
+              << northCombatReadiness << '/'
               << southCombatReadiness << "; battle rations "
               << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
               << " queued for the next monthly Advance.";
@@ -732,7 +773,9 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.politics.term.electionDue << ':'
           << game.treaties.ActiveTreaties().size() << ':' << game.atWar << ':'
           << game.battleResolved << ':' << game.battleOngoing << ':'
-          << static_cast<int>(game.battleStance);
+          << static_cast<int>(game.battleStance) << ':'
+          << static_cast<int>(game.southBattleStance) << ':'
+          << game.southBattleStanceReason;
     if (game.battleResolved) {
         final << ':' << game.openingBattle.attackerLosses << ':'
               << game.openingBattle.defenderLosses << ':'
@@ -1026,6 +1069,9 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ImGui::TextWrapped("%s %s; casualties apply on the next Advance.",
             battleReport.c_str(), game.battleOngoing ? "Engagement ongoing"
                                                      : "Engagement concluded");
+        ImGui::TextWrapped("Southbank AI: %s (%s)",
+            BattleStanceName(game.southBattleStance),
+            game.southBattleStanceReason.c_str());
     }
     ImGui::Text("Leader: %s  |  Election history: %zu",
         game.politics.leadership.officeHolderId.c_str(), game.politics.history.size());
