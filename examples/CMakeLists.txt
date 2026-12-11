@@ -52,7 +52,7 @@ add_test(NAME civilization_demo_loss_smoke
 add_executable(StonePotatoesGameSliceDemo game_slice_demo.cpp)
 target_include_directories(StonePotatoesGameSliceDemo PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(StonePotatoesGameSliceDemo
-    PRIVATE StonePotatoesAPI_CPP StonePotatoesPlatform
+    PRIVATE StonePotatoesAPI_CPP StonePotatoesPhysics StonePotatoesPlatform
             StonePotatoesRendering glfw imgui)
 add_test(NAME game_slice_demo_smoke
     COMMAND StonePotatoesGameSliceDemo --smoke)

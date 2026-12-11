@@ -3,6 +3,7 @@
 #include "api/cpp/StonePotatoes.h"
 #include "core/platform/Platform.h"
 #include "game/Scene.h"
+#include "physics/Physics2D.h"
 #include "rendering/Renderer.h"
 
 #include <imgui.h>
@@ -18,14 +19,17 @@ namespace {
 
 using StonePotatoes::ECS::Entity;
 using StonePotatoes::ECS::World;
+using StonePotatoes::Physics::BoxCollider2D;
+using StonePotatoes::Physics::Physics2DSystem;
+using StonePotatoes::Physics::RigidBody2D;
+using StonePotatoes::Physics::Transform2D;
 
 constexpr float kMoveSpeed = 5.0f;
 constexpr float kPickupRadiusSquared = 0.7f * 0.7f;
 constexpr int kPickupCount = 3;
 
 struct Player {
-    float x = -8.0f;
-    float y = 0.0f;
+    // Marker component; position and velocity live in Physics2D components.
 };
 
 struct Crystal {
@@ -55,6 +59,13 @@ public:
 
         player = world.CreateEntity();
         world.AddComponent(player, Player{});
+        world.AddComponent(player, Transform2D{{-8.0f, 0.0f}});
+        world.AddComponent(player, RigidBody2D{});
+        world.AddComponent(player, BoxCollider2D{{0.45f, 0.45f}});
+        AddWall(world, {{-10.0f, 0.0f}}, {{0.5f, 9.0f}});
+        AddWall(world, {{10.0f, 0.0f}}, {{0.5f, 9.0f}});
+        AddWall(world, {{0.0f, -8.5f}}, {{10.0f, 0.5f}});
+        AddWall(world, {{0.0f, 8.5f}}, {{10.0f, 0.5f}});
         constexpr float crystalPositions[kPickupCount][2] = {
             {-5.0f, 0.0f}, {0.0f, 0.0f}, {5.0f, 0.0f}};
         for (const auto& position : crystalPositions) {
@@ -64,24 +75,25 @@ public:
         }
     }
 
-    void Update(World& world, float deltaTime) override {
+    void Update(World& world, float /*deltaTime*/) override {
         auto* input = world.GetResourceManager().Get<GameInput>();
         auto* progress = world.GetResourceManager().Get<GameProgress>();
-        auto* playerState = world.GetComponent<Player>(player);
-        if (!input || !progress || !playerState) return;
+        if (!input || !progress) return;
 
         const bool restartRequested = input->restart;
         input->restart = false;
+        auto* transform = world.GetComponent<Transform2D>(player);
+        auto* body = world.GetComponent<RigidBody2D>(player);
+        if (!transform || !body) return;
         if (restartRequested) {
-            playerState->x = -8.0f;
-            playerState->y = 0.0f;
+            transform->position = {-8.0f, 0.0f};
+            body->velocity = {};
             progress->collected = 0;
             world.ForEach<Crystal>([](Entity, Crystal& crystal) {
                 crystal.collected = false;
             });
         }
 
-        if (progress->collected >= progress->total) return;
         float moveX = input->x;
         float moveY = input->y;
         const float magnitude = std::sqrt(moveX * moveX + moveY * moveY);
@@ -89,14 +101,11 @@ public:
             moveX /= magnitude;
             moveY /= magnitude;
         }
-        playerState->x = std::clamp(
-            playerState->x + moveX * kMoveSpeed * deltaTime, -10.0f, 10.0f);
-        playerState->y = std::clamp(
-            playerState->y + moveY * kMoveSpeed * deltaTime, -8.0f, 8.0f);
+        body->velocity = {moveX * kMoveSpeed, moveY * kMoveSpeed};
 
         world.ForEach<Crystal>([&](Entity, Crystal& crystal) {
-            const float dx = playerState->x - crystal.x;
-            const float dy = playerState->y - crystal.y;
+            const float dx = transform->position.x - crystal.x;
+            const float dy = transform->position.y - crystal.y;
             if (!crystal.collected && dx * dx + dy * dy <= kPickupRadiusSquared) {
                 crystal.collected = true;
                 ++progress->collected;
@@ -108,10 +117,23 @@ public:
     Entity player;
 
     void OnExit(World&) override { exited = true; }
+
+private:
+    static void AddWall(World& world, Transform2D transform,
+                        BoxCollider2D collider) {
+        const Entity wall = world.CreateEntity();
+        RigidBody2D body;
+        body.inverseMass = 0.0f;
+        world.AddComponent(wall, transform);
+        world.AddComponent(wall, body);
+        world.AddComponent(wall, collider);
+    }
 };
 
 bool RunSmoke() {
     StonePotatoes::API::Runtime runtime;
+    runtime.GetWorld().GetSystemScheduler().RegisterSystem(
+        std::make_unique<Physics2DSystem>(StonePotatoes::Math::Vec2{}));
     if (!runtime.SetFixedStep(0.1f, 4)) return false;
     auto scene = std::make_unique<CollectScene>();
     auto* sceneView = scene.get();
@@ -124,9 +146,13 @@ bool RunSmoke() {
     for (int leg = 0; leg < kPickupCount; ++leg) {
         for (int frame = 0; frame < 10; ++frame) runtime.Update(0.1f);
     }
-    const auto* player = runtime.GetWorld().GetComponent<Player>(sceneView->player);
+    const auto* player = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
     const bool reachedGoal = progress->collected == kPickupCount && player &&
-        std::fabs(player->x - 5.0f) <= 0.7f;
+        std::fabs(player->position.x - 7.0f) <= 0.7f;
+    input->x = 1.0f;
+    for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
+    const bool boundaryHeld = player && player->position.x <= 9.56f &&
+        player->position.x >= 9.0f;
     input->x = 0.0f;
     input->restart = true;
     runtime.Update(0.1f);
@@ -136,13 +162,14 @@ bool RunSmoke() {
     });
     const bool restartWorked = progress->collected == 0 &&
         availableCrystals == kPickupCount && player &&
-        std::fabs(player->x + 8.0f) < 0.001f;
+        std::fabs(player->position.x + 8.0f) < 0.001f;
     runtime.Stop();
-    if (!reachedGoal || !restartWorked || !sceneView->exited) {
+    if (!reachedGoal || !boundaryHeld || !restartWorked || !sceneView->exited) {
         std::fprintf(stderr,
-            "game slice smoke failed: goal=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
-            reachedGoal, restartWorked, sceneView->exited, progress->collected,
-            progress->total, availableCrystals, player ? player->x : 0.0f);
+            "game slice smoke failed: goal=%d boundary=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
+            reachedGoal, boundaryHeld, restartWorked, sceneView->exited, progress->collected,
+            progress->total, availableCrystals,
+            player ? player->position.x : 0.0f);
         return false;
     }
     std::printf("game_slice_smoke collected=%d/%d restart=ok scene_exit=ok\n",
@@ -168,6 +195,8 @@ int main(int argc, char** argv) {
     }
 
     StonePotatoes::API::Runtime runtime;
+    runtime.GetWorld().GetSystemScheduler().RegisterSystem(
+        std::make_unique<Physics2DSystem>(StonePotatoes::Math::Vec2{}));
     auto scene = std::make_unique<CollectScene>();
     if (!runtime.SetFixedStep(1.0f / 60.0f, 8) ||
         !runtime.SetScene(std::move(scene)) || !runtime.Start()) {
@@ -193,9 +222,11 @@ int main(int argc, char** argv) {
         input->restart = input->restart || ImGui::IsKeyPressed(ImGuiKey_R);
         runtime.Update(deltaTime);
 
-        runtime.GetWorld().ForEach<Player>([&](Entity, Player& player) {
-            renderer.DrawPoint(player.x, player.y, 2.4f,
-                               {0.25f, 0.7f, 1.0f});
+        runtime.GetWorld().ForEach<Player>([&](Entity entity, Player&) {
+            const auto* transform = runtime.GetWorld().GetComponent<Transform2D>(entity);
+            if (transform)
+                renderer.DrawPoint(transform->position.x, transform->position.y,
+                                   2.4f, {0.25f, 0.7f, 1.0f});
         });
         runtime.GetWorld().ForEach<Crystal>([&](Entity, Crystal& crystal) {
             if (!crystal.collected)
