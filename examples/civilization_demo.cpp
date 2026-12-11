@@ -78,6 +78,12 @@ enum class BattleFormation {
     InfantryLine,
 };
 
+enum class SouthbankTactic {
+    Balanced,
+    ArcherScreen,
+    InfantryLine,
+};
+
 enum class CommandType {
     Advance,
     SignPeacePact,
@@ -223,9 +229,38 @@ std::vector<Civ::Military::BattleUnitGroup> BuildNorthlandBattleGroups(
 }
 
 std::vector<Civ::Military::BattleUnitGroup> BuildSouthbankBattleGroups(
-    float troops) {
-    return {{kInfantryGroupId, troops * 0.80f, 0.10f, 4.0f, 1.0f},
-            {kArcherGroupId, troops * 0.20f, 0.13f, 2.2f, 2.0f}};
+    float troops, SouthbankTactic tactic) {
+    const float infantryRatio = tactic == SouthbankTactic::ArcherScreen
+        ? 0.65f : tactic == SouthbankTactic::InfantryLine ? 0.90f : 0.80f;
+    return {{kInfantryGroupId, troops * infantryRatio, 0.10f, 4.0f, 1.0f},
+            {kArcherGroupId, troops * (1.0f - infantryRatio), 0.13f, 2.2f, 2.0f}};
+}
+
+const char* SouthbankTacticName(SouthbankTactic tactic) {
+    switch (tactic) {
+    case SouthbankTactic::Balanced: return "Balanced";
+    case SouthbankTactic::ArcherScreen: return "Archer Screen";
+    case SouthbankTactic::InfantryLine: return "Infantry Line";
+    }
+    return "Balanced";
+}
+
+struct SouthbankTacticDecision {
+    SouthbankTactic tactic = SouthbankTactic::Balanced;
+    const char* reason = "standard balanced formation";
+};
+
+SouthbankTacticDecision ChooseSouthbankTactic(BattleFormation opposingFormation) {
+    if (opposingFormation == BattleFormation::Vanguard) {
+        return {SouthbankTactic::ArcherScreen,
+                "more archers to pressure fast scouts"};
+    }
+    if (opposingFormation == BattleFormation::InfantryLine) {
+        return {SouthbankTactic::InfantryLine,
+                "more infantry to hold the dense line"};
+    }
+    return {SouthbankTactic::Balanced,
+            "balanced answer to a mixed force"};
 }
 
 float BattleGroupUnits(
@@ -334,6 +369,8 @@ struct CivilizationGame {
     float southEffectiveTerrainReduction = kSouthbankRiverDamageReduction;
     BattleTerrain nextBattleTerrain = BattleTerrain::SouthbankRiverCrossing;
     BattleFormation nextBattleFormation = BattleFormation::Balanced;
+    SouthbankTactic southBattleTactic = SouthbankTactic::Balanced;
+    std::string southBattleTacticReason = "no engagement yet";
     float northCombatReadiness = 1.0f;
     float southCombatReadiness = 1.0f;
     float northBattleSupplyUpkeep = 0.0f;
@@ -544,7 +581,9 @@ struct CivilizationGame {
               << BattleWeatherName(battleWeather) << "; stance "
               << BattleStanceName(battleStance)
               << "; Southbank AI " << BattleStanceName(southBattleStance)
-              << " (" << southBattleStanceReason << "); readiness "
+              << " (" << southBattleStanceReason << "); formation "
+              << SouthbankTacticName(southBattleTactic) << " ("
+              << southBattleTacticReason << "); readiness "
               << northCombatReadiness << '/'
               << southCombatReadiness << "; battle rations "
               << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
@@ -585,7 +624,11 @@ struct CivilizationGame {
         openingBattle = {};
         northBattleGroups = BuildNorthlandBattleGroups(
             Troops(0), battleFormation);
-        southBattleGroups = BuildSouthbankBattleGroups(Troops(1));
+        const auto tacticDecision = ChooseSouthbankTactic(battleFormation);
+        southBattleTactic = tacticDecision.tactic;
+        southBattleTacticReason = tacticDecision.reason;
+        southBattleGroups = BuildSouthbankBattleGroups(
+            Troops(1), southBattleTactic);
         openingBattle.survivingAttackers = BattleGroupUnits(northBattleGroups);
         openingBattle.survivingDefenders = BattleGroupUnits(southBattleGroups);
         battleResolved = true;
@@ -695,7 +738,10 @@ std::string BattleReportSummary(const CivilizationGame& game) {
             << " troops; Southbank lost " << game.openingBattle.defenderLosses
             << "; " << game.openingBattle.roundsCompleted << " rounds, survivors "
             << game.openingBattle.survivingAttackers << '/'
-            << game.openingBattle.survivingDefenders << ". Unit groups — Northland ["
+            << game.openingBattle.survivingDefenders << ". Northland formation "
+            << BattleFormationName(game.battleFormation)
+            << "; Southbank response "
+            << SouthbankTacticName(game.southBattleTactic) << ". Unit groups — Northland ["
             << BattleGroupSummary(game.northBattleGroups)
             << "], Southbank ["
             << BattleGroupSummary(game.southBattleGroups) << "].";
@@ -1103,6 +1149,8 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << static_cast<int>(game.battleStance) << ':'
           << static_cast<int>(game.southBattleStance) << ':'
           << game.southBattleStanceReason << ':'
+          << static_cast<int>(game.southBattleTactic) << ':'
+          << game.southBattleTacticReason << ':'
           << game.northEffectiveTerrainReduction << ':'
           << game.southEffectiveTerrainReduction << ':'
           << BattleGroupStateSignature(game.northBattleGroups) << ':'
@@ -1407,6 +1455,9 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ImGui::TextWrapped("Unit groups — Northland: %s; Southbank: %s",
             BattleGroupSummary(game.northBattleGroups).c_str(),
             BattleGroupSummary(game.southBattleGroups).c_str());
+        ImGui::TextWrapped("Southbank composition: %s (%s)",
+            SouthbankTacticName(game.southBattleTactic),
+            game.southBattleTacticReason.c_str());
         if (game.atWar) {
             ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
                                "War declared against Southbank.");
