@@ -150,6 +150,15 @@ float WeatherReadinessFactor(BattleWeather weather) {
     return 1.0f;
 }
 
+float WeatherSupplyFactor(BattleWeather weather) {
+    switch (weather) {
+    case BattleWeather::Clear: return 1.0f;
+    case BattleWeather::Rain: return 1.2f;
+    case BattleWeather::Snow: return 1.4f;
+    }
+    return 1.0f;
+}
+
 struct BattleStanceDecision {
     BattleStance stance = BattleStance::Balanced;
     const char* reason = "no decisive force or readiness edge";
@@ -331,10 +340,11 @@ struct CivilizationGame {
             battleTerrain, true, battleWeather);
         engagement.defenderTerrainDamageReduction = TerrainDamageReduction(
             battleTerrain, false, battleWeather);
+        const float weatherSupplyFactor = WeatherSupplyFactor(battleWeather);
         const float attackerSupplyDemand = engagement.attackerUnits *
-            kSupplyPerTroopPerMonth;
+            kSupplyPerTroopPerMonth * weatherSupplyFactor;
         const float defenderSupplyDemand = engagement.defenderUnits *
-            kSupplyPerTroopPerMonth;
+            kSupplyPerTroopPerMonth * weatherSupplyFactor;
         const float attackerReserve = northArmy.Stock(
             Civ::Military::MilitarySupplyStockName());
         const float defenderReserve = southArmy.Stock(
@@ -412,7 +422,8 @@ struct CivilizationGame {
               << northCombatReadiness << '/'
               << southCombatReadiness << "; battle rations "
               << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
-              << " queued for the next monthly Advance. Terrain "
+              << " queued for the next monthly Advance (weather factor x"
+              << weatherSupplyFactor << "). Terrain "
               << BattleTerrainName(battleTerrain)
               << "; Northland protection "
               << BaseTerrainDamageReduction(battleTerrain, true) * 100.0f
@@ -1219,6 +1230,9 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
             game.northEffectiveTerrainReduction * 100.0f,
             BaseTerrainDamageReduction(game.battleTerrain, false) * 100.0f,
             game.southEffectiveTerrainReduction * 100.0f);
+        ImGui::Text("Last volley battle rations queued: %.1f / %.1f (weather x%.1f)",
+            game.northBattleSupplyUpkeep, game.southBattleSupplyUpkeep,
+            WeatherSupplyFactor(game.battleWeather));
         if (game.atWar) {
             ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
                                "War declared against Southbank.");
