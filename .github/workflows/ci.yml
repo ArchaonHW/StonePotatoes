@@ -101,7 +101,7 @@ jobs:
             echo '### Indexed-mesh submission benchmark (Mesa software Vulkan)'
             echo 'Reference data only; frame timings are not a CI performance threshold.'
             echo '```text'
-            VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json xvfb-run -a ./build-vulkan/examples/StonePotatoesIndexedMeshSubmissionBenchmark --instances=500 --frames=60
+            xvfb-run -a ./build-vulkan/examples/StonePotatoesIndexedMeshSubmissionBenchmark --instances=500 --frames=60
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
