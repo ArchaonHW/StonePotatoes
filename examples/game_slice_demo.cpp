@@ -39,6 +39,8 @@ struct Crystal {
 };
 
 struct Crate {};
+struct PressureSwitch {};
+struct Gate {};
 
 struct GameInput {
     float x = 0.0f;
@@ -57,6 +59,8 @@ public:
         world.RegisterComponent<Player>("GameSlicePlayer");
         world.RegisterComponent<Crystal>("GameSliceCrystal");
         world.RegisterComponent<Crate>("GameSliceCrate");
+        world.RegisterComponent<PressureSwitch>("GameSlicePressureSwitch");
+        world.RegisterComponent<Gate>("GameSliceGate");
         world.GetResourceManager().Insert<GameInput>();
         world.GetResourceManager().Insert<GameProgress>();
 
@@ -74,6 +78,26 @@ public:
         world.AddComponent(crate, Transform2D{{0.0f, 3.0f}});
         world.AddComponent(crate, RigidBody2D{});
         world.AddComponent(crate, BoxCollider2D{{0.55f, 0.55f}});
+        pressureSwitch = world.CreateEntity();
+        world.AddComponent(pressureSwitch, PressureSwitch{});
+        AddWall(world, pressureSwitch, {{3.0f, 3.0f}}, {{0.6f, 0.6f}});
+        gate = world.CreateEntity();
+        world.AddComponent(gate, Gate{});
+        AddWall(world, gate, {{6.0f, 3.0f}}, {{0.25f, 1.2f}});
+        mContactHandler = world.GetEventBus().Subscribe<
+            StonePotatoes::Physics::PhysicsContactEvent>(
+                [this, &world](const StonePotatoes::Physics::PhysicsContactEvent& event) {
+                    const bool crateHitSwitch =
+                        (event.first == crate && event.second == pressureSwitch) ||
+                        (event.second == crate && event.first == pressureSwitch);
+                    if (!mSwitchActivated && crateHitSwitch) {
+                        mSwitchActivated = true;
+                        if (auto* transform = world.GetComponent<Transform2D>(gate))
+                            transform->position.y = 11.0f;
+                        if (auto* transform = world.GetComponent<Transform2D>(pressureSwitch))
+                            transform->position.y = 11.0f;
+                    }
+                });
         constexpr float crystalPositions[kPickupCount][2] = {
             {-5.0f, 0.0f}, {0.0f, 0.0f}, {5.0f, 0.0f}};
         for (const auto& position : crystalPositions) {
@@ -100,6 +124,11 @@ public:
                 crateTransform->position = {0.0f, 3.0f};
             if (auto* crateBody = world.GetComponent<RigidBody2D>(crate))
                 crateBody->velocity = {};
+            if (auto* switchTransform = world.GetComponent<Transform2D>(pressureSwitch))
+                switchTransform->position = {3.0f, 3.0f};
+            if (auto* gateTransform = world.GetComponent<Transform2D>(gate))
+                gateTransform->position = {6.0f, 3.0f};
+            mSwitchActivated = false;
             progress->collected = 0;
             world.ForEach<Crystal>([](Entity, Crystal& crystal) {
                 crystal.collected = false;
@@ -128,18 +157,34 @@ public:
     bool exited = false;
     Entity player;
     Entity crate;
+    Entity pressureSwitch;
+    Entity gate;
+    bool IsSwitchActivated() const { return mSwitchActivated; }
 
-    void OnExit(World&) override { exited = true; }
+    void OnExit(World& world) override {
+        world.GetEventBus().Unsubscribe(
+            StonePotatoes::ECS::EventType<
+                StonePotatoes::Physics::PhysicsContactEvent>(), mContactHandler);
+        exited = true;
+    }
 
 private:
+    StonePotatoes::ECS::EventBus::HandlerID mContactHandler = 0;
+    bool mSwitchActivated = false;
+
+    static void AddWall(World& world, Entity entity, Transform2D transform,
+                        BoxCollider2D collider) {
+        RigidBody2D body;
+        body.inverseMass = 0.0f;
+        world.AddComponent(entity, transform);
+        world.AddComponent(entity, body);
+        world.AddComponent(entity, collider);
+    }
+
     static void AddWall(World& world, Transform2D transform,
                         BoxCollider2D collider) {
         const Entity wall = world.CreateEntity();
-        RigidBody2D body;
-        body.inverseMass = 0.0f;
-        world.AddComponent(wall, transform);
-        world.AddComponent(wall, body);
-        world.AddComponent(wall, collider);
+        AddWall(world, wall, transform, collider);
     }
 };
 
@@ -176,8 +221,11 @@ bool RunSmoke() {
         playerTransform->position = {-2.0f, 3.0f};
     }
     input->x = 1.0f;
-    for (int frame = 0; frame < 20; ++frame) runtime.Update(0.1f);
+    for (int frame = 0; frame < 40; ++frame) runtime.Update(0.1f);
     const bool crateMoved = crateTransform && crateTransform->position.x > 0.5f;
+    const auto* gateTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->gate);
+    const bool switchOpenedGate = sceneView->IsSwitchActivated() &&
+        gateTransform && gateTransform->position.y > 10.0f;
 
     input->x = 0.0f;
     input->restart = true;
@@ -193,11 +241,15 @@ bool RunSmoke() {
     const bool crateReset = crateTransform &&
         std::fabs(crateTransform->position.x) < 0.001f &&
         std::fabs(crateTransform->position.y - 3.0f) < 0.001f;
-    if (!reachedGoal || !boundaryHeld || !crateMoved || !crateReset ||
+    const bool mechanismReset = !sceneView->IsSwitchActivated() &&
+        gateTransform && std::fabs(gateTransform->position.y - 3.0f) < 0.001f;
+    if (!reachedGoal || !boundaryHeld || !crateMoved || !switchOpenedGate ||
+        !crateReset || !mechanismReset ||
         !restartWorked || !sceneView->exited) {
         std::fprintf(stderr,
-            "game slice smoke failed: goal=%d boundary=%d crate=%d crate_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
-            reachedGoal, boundaryHeld, crateMoved, crateReset, restartWorked,
+            "game slice smoke failed: goal=%d boundary=%d crate=%d switch_gate=%d crate_reset=%d mechanism_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
+            reachedGoal, boundaryHeld, crateMoved, switchOpenedGate,
+            crateReset, mechanismReset, restartWorked,
             sceneView->exited, progress->collected,
             progress->total, availableCrystals,
             player ? player->position.x : 0.0f);
@@ -229,6 +281,7 @@ int main(int argc, char** argv) {
     runtime.GetWorld().GetSystemScheduler().RegisterSystem(
         std::make_unique<Physics2DSystem>(StonePotatoes::Math::Vec2{}));
     auto scene = std::make_unique<CollectScene>();
+    auto* sceneView = scene.get();
     if (!runtime.SetFixedStep(1.0f / 60.0f, 8) ||
         !runtime.SetScene(std::move(scene)) || !runtime.Start()) {
         renderer.Shutdown();
@@ -270,6 +323,14 @@ int main(int argc, char** argv) {
                 renderer.DrawPoint(transform->position.x, transform->position.y,
                                    2.6f, {0.85f, 0.35f, 0.95f});
         });
+        runtime.GetWorld().ForEach<PressureSwitch>([&](Entity, PressureSwitch&) {
+            renderer.DrawPoint(3.0f, 3.0f, 1.7f,
+                sceneView->IsSwitchActivated()
+                    ? glm::vec3{0.2f, 1.0f, 0.35f}
+                    : glm::vec3{1.0f, 0.25f, 0.2f});
+        });
+        if (!sceneView->IsSwitchActivated())
+            renderer.DrawPoint(6.0f, 3.0f, 2.0f, {0.65f, 0.7f, 0.8f});
 
         const auto* progress =
             runtime.GetWorld().GetResourceManager().Get<GameProgress>();
@@ -277,6 +338,8 @@ int main(int argc, char** argv) {
         ImGui::Begin("Crystal Run");
         ImGui::Text("Crystals: %d / %d", progress->collected, progress->total);
         ImGui::Text("WASD: move    R: restart");
+        ImGui::Text("Push the crate onto the red switch to open the gate.");
+        ImGui::Text("Gate: %s", sceneView->IsSwitchActivated() ? "open" : "closed");
         ImGui::TextWrapped(progress->collected == progress->total
             ? "All crystals collected! Press R to play again."
             : "Collect all three crystals to finish the level.");

@@ -80,6 +80,8 @@ struct ConsumerCrystal {
 };
 
 struct ConsumerCrate {};
+struct ConsumerPressureSwitch {};
+struct ConsumerGate {};
 
 struct ConsumerGameInput {
     float x = 0.0f;
@@ -98,6 +100,8 @@ public:
         world.RegisterComponent<ConsumerPlayer>("ConsumerPlayer");
         world.RegisterComponent<ConsumerCrystal>("ConsumerCrystal");
         world.RegisterComponent<ConsumerCrate>("ConsumerCrate");
+        world.RegisterComponent<ConsumerPressureSwitch>("ConsumerPressureSwitch");
+        world.RegisterComponent<ConsumerGate>("ConsumerGate");
         world.GetResourceManager().Insert<ConsumerGameInput>();
         world.GetResourceManager().Insert<ConsumerGameProgress>();
         player = world.CreateEntity();
@@ -114,11 +118,33 @@ public:
         world.AddComponent(crate, StonePotatoes::Physics::RigidBody2D{});
         world.AddComponent(crate,
             StonePotatoes::Physics::BoxCollider2D{{0.55f, 0.55f}});
+        pressureSwitch = world.CreateEntity();
+        world.AddComponent(pressureSwitch, ConsumerPressureSwitch{});
+        AddStaticCollider(world, pressureSwitch, {{3.0f, 3.0f}}, {{0.6f, 0.6f}});
+        gate = world.CreateEntity();
+        world.AddComponent(gate, ConsumerGate{});
+        AddStaticCollider(world, gate, {{6.0f, 3.0f}}, {{0.25f, 1.2f}});
         constexpr float crystalPositions[] = {-5.0f, 0.0f, 5.0f};
         for (const float x : crystalPositions) {
             const Entity crystal = world.CreateEntity();
             world.AddComponent(crystal, ConsumerCrystal{x, false});
         }
+        contactHandler = world.GetEventBus().Subscribe<
+            StonePotatoes::Physics::PhysicsContactEvent>(
+                [this, &world](const StonePotatoes::Physics::PhysicsContactEvent& event) {
+                    const bool crateHitSwitch =
+                        (event.first == crate && event.second == pressureSwitch) ||
+                        (event.second == crate && event.first == pressureSwitch);
+                    if (crateHitSwitch && !switchActivated) {
+                        switchActivated = true;
+                        if (auto* transform = world.GetComponent<
+                                StonePotatoes::Physics::Transform2D>(gate))
+                            transform->position.y = 11.0f;
+                        if (auto* transform = world.GetComponent<
+                                StonePotatoes::Physics::Transform2D>(pressureSwitch))
+                            transform->position.y = 11.0f;
+                    }
+                });
         entered = true;
     }
 
@@ -143,10 +169,19 @@ public:
         });
     }
 
-    void OnExit(World&) override { exited = true; }
+    void OnExit(World& world) override {
+        world.GetEventBus().Unsubscribe(
+            StonePotatoes::ECS::EventType<
+                StonePotatoes::Physics::PhysicsContactEvent>(), contactHandler);
+        exited = true;
+    }
 
     Entity player;
     Entity crate;
+    Entity pressureSwitch;
+    Entity gate;
+    StonePotatoes::ECS::EventBus::HandlerID contactHandler = 0;
+    bool switchActivated = false;
     bool entered = false;
     bool exited = false;
 
@@ -160,6 +195,17 @@ private:
         world.AddComponent(wall, transform);
         world.AddComponent(wall, body);
         world.AddComponent(wall, collider);
+    }
+
+    static void AddStaticCollider(
+        World& world, Entity entity,
+        StonePotatoes::Physics::Transform2D transform,
+        StonePotatoes::Physics::BoxCollider2D collider) {
+        StonePotatoes::Physics::RigidBody2D body;
+        body.inverseMass = 0.0f;
+        world.AddComponent(entity, transform);
+        world.AddComponent(entity, body);
+        world.AddComponent(entity, collider);
     }
 };
 
@@ -271,10 +317,14 @@ int main(int argc, char** argv) {
         playerBody->velocity = {};
         playerTransform->position = {-2.0f, 3.0f};
         input->x = 1.0f;
-        for (int frame = 0; frame < 20; ++frame) runtime.Update(0.1f);
+        for (int frame = 0; frame < 40; ++frame) runtime.Update(0.1f);
         const auto* crateAfter = runtime.GetWorld().GetComponent<
             StonePotatoes::Physics::Transform2D>(sceneView->crate);
-        if (!crateAfter || crateAfter->position.x <= 0.5f) return 57;
+        const auto* gateAfter = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::Transform2D>(sceneView->gate);
+        if (!crateAfter || crateAfter->position.x <= 0.5f ||
+            !sceneView->switchActivated || !gateAfter ||
+            gateAfter->position.y <= 10.0f) return 57;
         runtime.Stop();
         if (!sceneView->exited) return 54;
     }
