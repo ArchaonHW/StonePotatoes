@@ -4,6 +4,38 @@
 
 #include "../core/logging/Logger.h"
 
+#include <cmath>
+
+namespace StonePotatoes::Rendering {
+namespace {
+bool IsFiniteVector(const glm::vec3& value) {
+    return std::isfinite(value.x) && std::isfinite(value.y) &&
+           std::isfinite(value.z);
+}
+
+bool IsValidModelTransform(const glm::mat4& transform) {
+    for (int column = 0; column < 4; ++column)
+        for (int row = 0; row < 4; ++row)
+            if (!std::isfinite(transform[column][row])) return false;
+    constexpr float affineTolerance = 1.0e-5f;
+    if (std::abs(transform[0].w) > affineTolerance ||
+        std::abs(transform[1].w) > affineTolerance ||
+        std::abs(transform[2].w) > affineTolerance ||
+        std::abs(transform[3].w - 1.0f) > affineTolerance)
+        return false;
+    const glm::mat3 basis(transform);
+    const float determinant = glm::dot(basis[0], glm::cross(basis[1], basis[2]));
+    return std::isfinite(determinant) && std::abs(determinant) > 1.0e-8f;
+}
+
+glm::vec3 TransformPosition(const glm::mat4& transform,
+                            const glm::vec3& position) {
+    return glm::vec3(transform * glm::vec4(position, 1.0f));
+}
+
+} // namespace
+} // namespace StonePotatoes::Rendering
+
 #ifdef SP_VULKAN
 
 #include "VulkanPresentationSmoke.h"
@@ -465,6 +497,26 @@ struct Renderer::Impl {
 #endif
     }
 
+    void QueueIndexedMeshFallback() {
+        for (const auto& range : indexedMeshes) {
+            const PBRMaterial pbrMaterial{
+                glm::vec3(range.baseColor), range.material.x,
+                range.material.y};
+            for (std::uint32_t i = 0; i + 2 < range.indexCount; i += 3) {
+                const auto base = range.firstIndex + i;
+                const auto& a = indexedVertices[indexedIndices[base]];
+                const auto& b = indexedVertices[indexedIndices[base + 1]];
+                const auto& c = indexedVertices[indexedIndices[base + 2]];
+                if (range.material.z >= 0.5f)
+                    geometry3D.DrawPbrTriangle(a.position, b.position,
+                        c.position, pbrMaterial);
+                else
+                    geometry3D.DrawTriangle(a.position, b.position,
+                        c.position, glm::vec3(range.baseColor));
+            }
+        }
+    }
+
     bool InitializeImGui() {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -599,31 +651,13 @@ bool Renderer::EndFrame() {
         if (!meshUploadReady) {
             STONEPOTATOES_LOG_ERROR("Vulkan indexed mesh buffer upload failed");
             meshFallbackQueued = true;
-            for (const auto& range : im.indexedMeshes) {
-                for (std::uint32_t i = 0; i + 2 < range.indexCount; i += 3) {
-                    const auto base = range.firstIndex + i;
-                    im.geometry3D.DrawTriangle(
-                        im.indexedVertices[im.indexedIndices[base]].position,
-                        im.indexedVertices[im.indexedIndices[base + 1]].position,
-                        im.indexedVertices[im.indexedIndices[base + 2]].position,
-                        glm::vec3(range.baseColor));
-                }
-            }
+            im.QueueIndexedMeshFallback();
         }
         if (meshUploadReady && !im.CreateMeshPipeline()) {
             STONEPOTATOES_LOG_ERROR("Vulkan indexed mesh pipeline creation failed");
             meshUploadReady = false;
             meshFallbackQueued = true;
-            for (const auto& range : im.indexedMeshes) {
-                for (std::uint32_t i = 0; i + 2 < range.indexCount; i += 3) {
-                    const auto base = range.firstIndex + i;
-                    im.geometry3D.DrawTriangle(
-                        im.indexedVertices[im.indexedIndices[base]].position,
-                        im.indexedVertices[im.indexedIndices[base + 1]].position,
-                        im.indexedVertices[im.indexedIndices[base + 2]].position,
-                        glm::vec3(range.baseColor));
-                }
-            }
+            im.QueueIndexedMeshFallback();
         }
     }
     if (meshFallbackQueued)
@@ -770,10 +804,18 @@ void Renderer::DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
 void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
                                  std::span<const std::uint32_t> indices,
                                  const glm::vec3& color) {
+    DrawIndexedMesh3D(vertices, indices, color, glm::mat4(1.0f));
+}
+
+void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
+                                 std::span<const std::uint32_t> indices,
+                                 const glm::vec3& color,
+                                 const glm::mat4& modelTransform) {
     if (vertices.size() < 3 || indices.empty() || indices.size() % 3 != 0 ||
         indices.size() > std::numeric_limits<std::uint32_t>::max() ||
         !std::isfinite(color.x) || !std::isfinite(color.y) ||
         !std::isfinite(color.z) ||
+        !IsValidModelTransform(modelTransform) ||
         vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
         m_Impl->indexedVertices.size() >
             std::numeric_limits<std::uint32_t>::max() - vertices.size() ||
@@ -783,6 +825,8 @@ void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
     for (const auto& vertex : vertices)
         if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) ||
             !std::isfinite(vertex.z)) return;
+    for (const auto& vertex : vertices)
+        if (!IsFiniteVector(TransformPosition(modelTransform, vertex))) return;
     for (std::uint32_t index : indices)
         if (index >= vertices.size()) return;
 #ifdef SP_RENDERING_MESH_SHADERS
@@ -791,7 +835,8 @@ void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
     const auto vertexOffset = static_cast<std::uint32_t>(
         m_Impl->indexedVertices.size());
     for (const auto& vertex : vertices)
-        m_Impl->indexedVertices.push_back({vertex, {0.0f, 0.0f, 1.0f}});
+        m_Impl->indexedVertices.push_back(
+            {TransformPosition(modelTransform, vertex), {0.0f, 0.0f, 1.0f}});
     for (std::uint32_t index : indices)
         m_Impl->indexedIndices.push_back(vertexOffset + index);
     m_Impl->indexedMeshes.push_back({firstIndex,
@@ -800,14 +845,25 @@ void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
         {0.0f, 0.5f, 0.0f, 0.0f}});
 #else
     for (std::size_t index = 0; index < indices.size(); index += 3)
-        m_Impl->geometry3D.DrawTriangle(vertices[indices[index]],
-            vertices[indices[index + 1]], vertices[indices[index + 2]], color);
+        m_Impl->geometry3D.DrawTriangle(
+            TransformPosition(modelTransform, vertices[indices[index]]),
+            TransformPosition(modelTransform, vertices[indices[index + 1]]),
+            TransformPosition(modelTransform, vertices[indices[index + 2]]),
+            color);
 #endif
 }
 
 void Renderer::DrawIndexedPbrMesh3D(
     std::span<const glm::vec3> vertices, std::span<const glm::vec3> normals,
     std::span<const std::uint32_t> indices, const PBRMaterial& material) {
+    DrawIndexedPbrMesh3D(vertices, normals, indices, material,
+                         glm::mat4(1.0f));
+}
+
+void Renderer::DrawIndexedPbrMesh3D(
+    std::span<const glm::vec3> vertices, std::span<const glm::vec3> normals,
+    std::span<const std::uint32_t> indices, const PBRMaterial& material,
+    const glm::mat4& modelTransform) {
     if (vertices.size() < 3 || vertices.size() != normals.size() ||
         indices.empty() || indices.size() % 3 != 0 ||
         indices.size() > std::numeric_limits<std::uint32_t>::max() ||
@@ -820,7 +876,8 @@ void Renderer::DrawIndexedPbrMesh3D(
         !std::isfinite(material.baseColor.y) ||
         !std::isfinite(material.baseColor.z) ||
         !std::isfinite(material.metallic) ||
-        !std::isfinite(material.roughness))
+        !std::isfinite(material.roughness) ||
+        !IsValidModelTransform(modelTransform))
         return;
     for (std::size_t i = 0; i < vertices.size(); ++i) {
         const auto& position = vertices[i];
@@ -831,6 +888,16 @@ void Renderer::DrawIndexedPbrMesh3D(
             glm::dot(normal, normal) <= 1.0e-12f)
             return;
     }
+    const glm::mat3 normalTransform = glm::transpose(
+        glm::inverse(glm::mat3(modelTransform)));
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        if (!IsFiniteVector(TransformPosition(modelTransform, vertices[i])))
+            return;
+        const glm::vec3 transformedNormal = normalTransform * normals[i];
+        if (!IsFiniteVector(transformedNormal) ||
+            glm::dot(transformedNormal, transformedNormal) <= 1.0e-12f)
+            return;
+    }
     for (std::uint32_t index : indices)
         if (index >= vertices.size()) return;
 #ifdef SP_RENDERING_MESH_SHADERS
@@ -839,7 +906,9 @@ void Renderer::DrawIndexedPbrMesh3D(
     const auto vertexOffset = static_cast<std::uint32_t>(
         m_Impl->indexedVertices.size());
     for (std::size_t i = 0; i < vertices.size(); ++i)
-        m_Impl->indexedVertices.push_back({vertices[i], glm::normalize(normals[i])});
+        m_Impl->indexedVertices.push_back({
+            TransformPosition(modelTransform, vertices[i]),
+            glm::normalize(normalTransform * normals[i])});
     for (std::uint32_t index : indices)
         m_Impl->indexedIndices.push_back(vertexOffset + index);
     const glm::vec3 baseColor = glm::clamp(material.baseColor,
@@ -850,8 +919,11 @@ void Renderer::DrawIndexedPbrMesh3D(
          std::clamp(material.roughness, 0.045f, 1.0f), 1.0f, 0.0f}});
 #else
     for (std::size_t i = 0; i < indices.size(); i += 3)
-        m_Impl->geometry3D.DrawPbrTriangle(vertices[indices[i]],
-            vertices[indices[i + 1]], vertices[indices[i + 2]], material);
+        m_Impl->geometry3D.DrawPbrTriangle(
+            TransformPosition(modelTransform, vertices[indices[i]]),
+            TransformPosition(modelTransform, vertices[indices[i + 1]]),
+            TransformPosition(modelTransform, vertices[indices[i + 2]]),
+            material);
 #endif
 }
 
@@ -1066,31 +1138,55 @@ void Renderer::DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
 void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
                                  std::span<const std::uint32_t> indices,
                                  const glm::vec3& color) {
+    DrawIndexedMesh3D(vertices, indices, color, glm::mat4(1.0f));
+}
+
+void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
+                                 std::span<const std::uint32_t> indices,
+                                 const glm::vec3& color,
+                                 const glm::mat4& modelTransform) {
     if (vertices.size() < 3 || indices.empty() || indices.size() % 3 != 0 ||
         !std::isfinite(color.x) || !std::isfinite(color.y) ||
-        !std::isfinite(color.z))
+        !std::isfinite(color.z) || !IsValidModelTransform(modelTransform))
         return;
     for (const auto& vertex : vertices)
         if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) ||
             !std::isfinite(vertex.z)) return;
+    for (const auto& vertex : vertices)
+        if (!IsFiniteVector(TransformPosition(modelTransform, vertex))) return;
     for (std::uint32_t index : indices)
         if (index >= vertices.size()) return;
     for (std::size_t index = 0; index < indices.size(); index += 3)
-        m_Impl->geometry3D.DrawTriangle(vertices[indices[index]],
-            vertices[indices[index + 1]], vertices[indices[index + 2]], color);
+        m_Impl->geometry3D.DrawTriangle(
+            TransformPosition(modelTransform, vertices[indices[index]]),
+            TransformPosition(modelTransform, vertices[indices[index + 1]]),
+            TransformPosition(modelTransform, vertices[indices[index + 2]]),
+            color);
 }
 
 void Renderer::DrawIndexedPbrMesh3D(
     std::span<const glm::vec3> vertices, std::span<const glm::vec3> normals,
     std::span<const std::uint32_t> indices, const PBRMaterial& material) {
+    DrawIndexedPbrMesh3D(vertices, normals, indices, material,
+                         glm::mat4(1.0f));
+}
+
+void Renderer::DrawIndexedPbrMesh3D(
+    std::span<const glm::vec3> vertices, std::span<const glm::vec3> normals,
+    std::span<const std::uint32_t> indices, const PBRMaterial& material,
+    const glm::mat4& modelTransform) {
     if (vertices.size() < 3 || vertices.size() != normals.size() ||
-        indices.empty() || indices.size() % 3 != 0)
+        indices.empty() || indices.size() % 3 != 0 ||
+        !IsValidModelTransform(modelTransform))
         return;
     for (std::uint32_t index : indices)
         if (index >= vertices.size()) return;
     for (std::size_t i = 0; i < indices.size(); i += 3)
-        m_Impl->geometry3D.DrawPbrTriangle(vertices[indices[i]],
-            vertices[indices[i + 1]], vertices[indices[i + 2]], material);
+        m_Impl->geometry3D.DrawPbrTriangle(
+            TransformPosition(modelTransform, vertices[indices[i]]),
+            TransformPosition(modelTransform, vertices[indices[i + 1]]),
+            TransformPosition(modelTransform, vertices[indices[i + 2]]),
+            material);
 }
 
 void Renderer::BeginImGui() {

@@ -158,27 +158,39 @@ int RunDemo(uint32_t maxFrames) {
         constexpr glm::vec3 nearQuad[] = {
             {1.2f, -0.2f, 0.8f}, {2.0f, -0.2f, 0.8f},
             {2.0f, 0.6f, 0.8f}, {1.2f, 0.6f, 0.8f}};
-        constexpr glm::vec3 farQuad[] = {
-            {1.2f, -0.2f, 0.0f}, {2.0f, -0.2f, 0.0f},
-            {2.0f, 0.6f, 0.0f}, {1.2f, 0.6f, 0.0f}};
         constexpr std::uint32_t quadIndices[]{0, 1, 2, 2, 3, 0};
+        glm::mat4 farTransform(1.0f);
+        farTransform[3].z = -0.8f;
         // Submit the near face first and the farther one second. The depth
-        // attachment must preserve the near face independent of draw order.
+        // attachment must preserve the near face; both calls reuse nearQuad.
         renderer.DrawIndexedMesh3D(nearQuad, quadIndices, {0.95f, 0.12f, 0.08f});
-        renderer.DrawIndexedMesh3D(farQuad, quadIndices, {0.1f, 0.2f, 0.95f});
+        renderer.DrawIndexedMesh3D(nearQuad, quadIndices, {0.1f, 0.2f, 0.95f},
+                                  farTransform);
         constexpr glm::vec3 pbrQuad[] = {
-            {2.15f, -1.15f, 0.8f}, {2.75f, -1.15f, 0.8f},
-            {2.75f, -0.55f, 0.8f}, {2.15f, -0.55f, 0.8f}};
+            {-0.3f, -0.3f, 0.0f}, {0.3f, -0.3f, 0.0f},
+            {0.3f, 0.3f, 0.0f}, {-0.3f, 0.3f, 0.0f}};
         constexpr glm::vec3 pbrNormals[] = {
             {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f},
             {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f}};
-        constexpr glm::vec3 dielectricQuad[] = {
-            {2.85f, -1.15f, 0.8f}, {3.45f, -1.15f, 0.8f},
-            {3.45f, -0.55f, 0.8f}, {2.85f, -0.55f, 0.8f}};
+        const auto makeTransform = [](float x, float y, float z,
+                                      float angle, float scaleX,
+                                      float scaleY) {
+            glm::mat4 transform(1.0f);
+            const float cosine = std::cos(angle);
+            const float sine = std::sin(angle);
+            transform[0] = {cosine * scaleX, sine * scaleX, 0.0f, 0.0f};
+            transform[1] = {-sine * scaleY, cosine * scaleY, 0.0f, 0.0f};
+            transform[3] = {x, y, z, 1.0f};
+            return transform;
+        };
+        const glm::mat4 copperTransform = makeTransform(2.45f, -0.85f,
+            0.8f, 0.24f, 0.95f, 0.7f);
+        const glm::mat4 dielectricTransform = makeTransform(3.3f, -0.85f,
+            0.8f, -0.18f, 0.75f, 1.0f);
         renderer.DrawIndexedPbrMesh3D(pbrQuad, pbrNormals, quadIndices,
-            {{0.9f, 0.28f, 0.08f}, 0.85f, 0.24f});
-        renderer.DrawIndexedPbrMesh3D(dielectricQuad, pbrNormals, quadIndices,
-            {{0.12f, 0.3f, 0.9f}, 0.0f, 0.9f});
+            {{0.9f, 0.28f, 0.08f}, 0.85f, 0.24f}, copperTransform);
+        renderer.DrawIndexedPbrMesh3D(pbrQuad, pbrNormals, quadIndices,
+            {{0.12f, 0.3f, 0.9f}, 0.0f, 0.9f}, dielectricTransform);
         renderer.DrawSprite2D(atlas, {-1.35f, -0.9f}, {0.35f, 0.35f},
                               {0.0f, 0.0f, 0.5f, 0.5f}, 0.0f,
                               {1.0f, 1.0f, 1.0f, 1.0f}, 1);
