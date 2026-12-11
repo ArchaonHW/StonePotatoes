@@ -510,7 +510,10 @@ Survive 12 months while meeting the population, grain, treasury, and troop goals
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can
 continue from the restored turn. CI runs `--smoke` and `--smoke-loss` without
-opening a window, including save/replay and malformed-save checks.
+opening a window, including formation forecast comparison, save/replay, and
+malformed-save checks. Forecast smoke asserts that Balanced has zero casualty
+deltas, exchange percentage points match the two sides' loss rates, the marked
+best formation is correct, and forecasting leaves the game state unchanged.
 Those smoke runs write and reload temporary save files, reject a corrupted file
 without changing the active game, and remove the temporary files on exit.
 The diplomacy slice also includes deterministic, caller-configured treaty offer

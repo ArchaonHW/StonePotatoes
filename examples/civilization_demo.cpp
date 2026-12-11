@@ -18,12 +18,14 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -776,6 +778,49 @@ BattleFormationForecast PreviewBattleFormation(
             preview.southBattleTactic, preview.southBattleTacticReason};
 }
 
+struct BattleFormationForecastComparison {
+    std::array<BattleFormationForecast, 3> forecasts;
+    std::array<float, 3> northlandLossDelta{};
+    std::array<float, 3> southbankLossDelta{};
+    std::array<float, 3> exchangePercentagePoints{};
+    std::size_t bestExchangeIndex = 0;
+};
+
+BattleFormationForecastComparison CompareBattleFormationForecasts(
+    const CivilizationGame& game, BattleStance stance) {
+    constexpr std::array formations = {
+        BattleFormation::Balanced, BattleFormation::Vanguard,
+        BattleFormation::InfantryLine};
+    BattleFormationForecastComparison comparison;
+    for (std::size_t i = 0; i < formations.size(); ++i) {
+        comparison.forecasts[i] =
+            PreviewBattleFormation(game, formations[i], stance);
+    }
+
+    const float northTroops = game.Troops(0);
+    const float southTroops = game.Troops(1);
+    if (northTroops <= 0.0f || southTroops <= 0.0f) return comparison;
+
+    float bestExchange = -std::numeric_limits<float>::infinity();
+    for (std::size_t i = 0; i < formations.size(); ++i) {
+        const auto& forecast = comparison.forecasts[i];
+        comparison.northlandLossDelta[i] =
+            forecast.northlandLosses -
+            comparison.forecasts[0].northlandLosses;
+        comparison.southbankLossDelta[i] =
+            forecast.southbankLosses -
+            comparison.forecasts[0].southbankLosses;
+        comparison.exchangePercentagePoints[i] =
+            (forecast.southbankLosses / southTroops -
+             forecast.northlandLosses / northTroops) * 100.0f;
+        if (comparison.exchangePercentagePoints[i] > bestExchange) {
+            bestExchange = comparison.exchangePercentagePoints[i];
+            comparison.bestExchangeIndex = i;
+        }
+    }
+    return comparison;
+}
+
 bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
                   bool record) {
     if (game.finished) return false;
@@ -936,6 +981,62 @@ bool ParseInteger(const std::string& text, int& value) {
     const char* end = begin + text.size();
     const auto parsed = std::from_chars(begin, end, value);
     return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
+std::vector<std::string> DescribeGame(const CivilizationGame& game);
+
+bool ValidateBattleFormationForecastComparison() {
+    CivilizationGame game;
+    const float northTroops = game.Troops(0);
+    const float southTroops = game.Troops(1);
+    if (northTroops <= 0.0f || southTroops <= 0.0f) {
+        std::fprintf(stderr, "formation forecast smoke requires troops on both sides\n");
+        return false;
+    }
+
+    const auto stateBefore = DescribeGame(game);
+    const auto comparison = CompareBattleFormationForecasts(
+        game, BattleStance::Balanced);
+    if (DescribeGame(game) != stateBefore) {
+        std::fprintf(stderr, "formation forecast changed the active game\n");
+        return false;
+    }
+
+    constexpr std::array expectedFormations = {
+        BattleFormation::Balanced, BattleFormation::Vanguard,
+        BattleFormation::InfantryLine};
+    std::size_t expectedBestIndex = 0;
+    float bestExchange = -std::numeric_limits<float>::infinity();
+    for (std::size_t i = 0; i < expectedFormations.size(); ++i) {
+        const auto& forecast = comparison.forecasts[i];
+        const float expectedNorthDelta = forecast.northlandLosses -
+            comparison.forecasts[0].northlandLosses;
+        const float expectedSouthDelta = forecast.southbankLosses -
+            comparison.forecasts[0].southbankLosses;
+        const float expectedExchange =
+            (forecast.southbankLosses / southTroops -
+             forecast.northlandLosses / northTroops) * 100.0f;
+        if (forecast.formation != expectedFormations[i] ||
+            !NearlyEqual(comparison.northlandLossDelta[i], expectedNorthDelta) ||
+            !NearlyEqual(comparison.southbankLossDelta[i], expectedSouthDelta) ||
+            !NearlyEqual(comparison.exchangePercentagePoints[i], expectedExchange) ||
+            (i == 0 && (!NearlyEqual(expectedNorthDelta, 0.0f) ||
+                        !NearlyEqual(expectedSouthDelta, 0.0f)))) {
+            std::fprintf(stderr, "formation forecast comparison mismatch at index %zu\n", i);
+            return false;
+        }
+        if (expectedExchange > bestExchange) {
+            bestExchange = expectedExchange;
+            expectedBestIndex = i;
+        }
+    }
+    if (comparison.bestExchangeIndex != expectedBestIndex) {
+        std::fprintf(stderr, "formation forecast best exchange marker mismatch\n");
+        return false;
+    }
+    std::printf("civilization_demo_formation_forecast_smoke formations=3 balanced_delta=zero exchange=percentage_points best=%s state=unchanged\n",
+        BattleFormationName(comparison.forecasts[comparison.bestExchangeIndex].formation));
+    return true;
 }
 
 std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
@@ -1199,6 +1300,8 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
 }
 
 int RunSmoke(bool expectVictory) {
+    if (!ValidateBattleFormationForecastComparison()) return 1;
+
     CivilizationGame treatyGame;
     if (PeacePactMonthsRemaining(treatyGame) != 6) {
         std::fprintf(stderr, "initial peace pact duration was not reported\n");
@@ -1548,10 +1651,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.nextBattleFormation));
     if (!game.atWar && !game.finished &&
         game.treaties.CanDeclareWar(0, 1)) {
-        static const BattleFormation forecastFormations[] = {
-            BattleFormation::Balanced, BattleFormation::Vanguard,
-            BattleFormation::InfantryLine};
-        static BattleFormationForecast forecasts[3];
+        static BattleFormationForecastComparison comparison;
         static bool forecastCacheValid = false;
         static int cachedMonth = -1;
         static BattleTerrain cachedTerrain = BattleTerrain::SouthbankRiverCrossing;
@@ -1572,10 +1672,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
             cachedNorthTroops != northTroops || cachedSouthTroops != southTroops ||
             cachedNorthSupplies != northSupplies ||
             cachedSouthSupplies != southSupplies)) {
-            for (std::size_t i = 0; i < 3; ++i) {
-                forecasts[i] = PreviewBattleFormation(
-                    game, forecastFormations[i], stance);
-            }
+            comparison = CompareBattleFormationForecasts(game, stance);
             cachedMonth = game.month;
             cachedTerrain = game.nextBattleTerrain;
             cachedStance = stance;
@@ -1591,33 +1688,20 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
             ImGui::TextWrapped("Opening volley estimate for this battlefield, weather, supplies, and stance:");
             ImGui::TextWrapped("Casualties; parentheses show change versus Balanced (positive means more losses).");
             ImGui::TextWrapped("Exchange = Southbank loss share minus Northland loss share; positive favors Northland.");
-            std::size_t bestExchangeIndex = 0;
-            float bestExchangeEdge =
-                forecasts[0].southbankLosses / southTroops -
-                forecasts[0].northlandLosses / northTroops;
-            for (std::size_t i = 1; i < 3; ++i) {
-                const float exchangeEdge =
-                    forecasts[i].southbankLosses / southTroops -
-                    forecasts[i].northlandLosses / northTroops;
-                if (exchangeEdge > bestExchangeEdge) {
-                    bestExchangeEdge = exchangeEdge;
-                    bestExchangeIndex = i;
-                }
-            }
             for (std::size_t i = 0; i < 3; ++i) {
-                const auto& forecast = forecasts[i];
+                const auto& forecast = comparison.forecasts[i];
                 ImGui::BulletText(
                     "%s: Northland %.1f (%+.1f), Southbank %.1f (%+.1f); exchange %+.1f pp; AI %s (%s)%s%s",
                     BattleFormationName(forecast.formation),
                     forecast.northlandLosses,
-                    forecast.northlandLosses - forecasts[0].northlandLosses,
+                    comparison.northlandLossDelta[i],
                     forecast.southbankLosses,
-                    forecast.southbankLosses - forecasts[0].southbankLosses,
-                    (forecast.southbankLosses / southTroops -
-                     forecast.northlandLosses / northTroops) * 100.0f,
+                    comparison.southbankLossDelta[i],
+                    comparison.exchangePercentagePoints[i],
                     SouthbankTacticName(forecast.southbankTactic),
                     forecast.southbankTacticReason.c_str(),
-                    i == bestExchangeIndex ? " [best relative exchange]" : "",
+                    i == comparison.bestExchangeIndex
+                        ? " [best relative exchange]" : "",
                     forecast.formation == game.nextBattleFormation
                         ? " (selected)" : "");
             }
