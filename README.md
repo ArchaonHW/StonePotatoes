@@ -64,23 +64,32 @@ StonePotatoes 旨在創造這樣的世界：
 
 ## Current Status | 目前狀態
 
-**Project stage: engine prototype and installable C++ SDK, with a standalone playable civilization scenario; a complete integrated game is not available yet.**
-**專案階段：引擎原型與可安裝 C++ SDK，另有可玩的文明情境 demo；完整整合遊戲尚未完成。**
+**Project stage: engine prototype and installable headless C++ SDK, with small playable 2D engine and civilization slices; a complete integrated game is not available yet.**
+**專案階段：引擎原型與可安裝 headless C++ SDK，另有小型可玩的 2D 引擎及文明切片；完整整合遊戲尚未完成。**
 
-The repository contains working engine foundations and independently testable feature slices. A buildable game executable, editor, and standalone playable civilization scenario are available, but there is no complete production game yet.
-儲存庫已有可運作的引擎基礎、可獨立驗收的功能切片、遊戲執行檔、編輯器與可玩的文明情境 demo；完整產品遊戲仍未完成。
+The repository contains working engine foundations and independently testable feature slices. A buildable game executable, editor, a small engine gameplay demo, and a standalone playable civilization scenario are available, but there is no complete production game yet.
+儲存庫已有可運作的引擎基礎、可獨立驗收的功能切片、遊戲執行檔、編輯器、小型引擎玩法 demo 與可玩的文明情境 demo；完整產品遊戲仍未完成。
 
 | Area | Current capability | Completion boundary |
 |---|---|---|
-| Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations are implemented; a cohesive game loop with shipped content is still needed |
-| Rendering and physics | Vulkan/ImGui 2D, CPU-projected 3D/PBR slices, fixed-tick 2D contacts and swept CCD | Feature slices only; full 3D mesh rendering, broader physics, and playable integration remain |
+| Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations include a small playable Runtime/Scene sample; shipped content and broader integration remain |
+| Rendering and physics | Vulkan/ImGui 2D, CPU-projected 3D/PBR slices, fixed-tick 2D contacts and swept CCD | The 2D gameplay sample joins rendering, keyboard input, scene updates, and a win condition; full 3D mesh rendering and broader physics remain |
 | AI and world | NPC behavior slice, CPU/Vulkan compute backends, procedural world streaming | Full agent memory/planning and large-scale world simulation remain |
 | Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | The scoped child goals and deterministic 12-month installed consumer scenario for [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) are complete; a standalone 2D turn-based scenario demo is available as `StonePotatoesCivilizationDemo`; broader game-level integration remains |
 | Networking and editor | Installable lockstep core and basic entity hierarchy/identity inspector | Transport/recovery and a full editor workflow remain |
 | Developer tools and Web3 | Separate self-developing-agent tool, Java web3-agent, and web3-ide service skeleton | Separate product lines; web3-ide services beyond the agent service remain skeletal |
 
-The civilization example provides a small playable turn-based scenario; a complete game loop, shipped content, and broader world simulation are still future work. The main executable remains an engine/runtime demonstration.
-目前已有小型可玩的文明回合制情境；完整遊戲迴圈、正式內容與更大規模世界模擬仍待完成。主執行檔仍是引擎／執行環境展示。
+`StonePotatoesGameSliceDemo` is a small playable 2D collection game: WASD movement, three pickups, a completion HUD, and restart. It runs through the public `API::Runtime` and `Game::Scene`; its headless smoke and the installed-package consumer both drive the gameplay with scripted input. The demo is built from the repository: Platform and Renderer are not part of the installed SDK. The separate civilization example provides a turn-based scenario. A complete game loop, shipped content, and broader world simulation are still future work. The main executable remains an engine/runtime demonstration.
+`StonePotatoesGameSliceDemo` 是小型可玩的 2D 收集遊戲，包含 WASD 移動、三個收集物、完成提示與重新開始。遊戲透過公開的 `API::Runtime` 和 `Game::Scene` 執行；headless smoke 與安裝套件 consumer 都以腳本輸入驗收玩法。此 demo 由 repo 建置；Platform 與 Renderer 尚未納入安裝 SDK。另有獨立回合制文明情境。完整遊戲迴圈、正式內容與更大規模世界模擬仍待完成。主執行檔仍是引擎／執行環境展示。
+
+Build and run the gameplay slice with CMake; the executable is placed under `build/examples/` (with a configuration subdirectory for multi-config generators):
+
+```sh
+cmake --build build --config Release --target StonePotatoesGameSliceDemo
+ctest --test-dir build -C Release -R game_slice_demo_smoke
+```
+
+在視窗中以 WASD 移動並收集三個晶體；按 R 重新開始。上述 smoke 不會開啟視窗。
 
 近期路線圖、issue 與元件邊界：[docs/ROADMAP-near-term.md](docs/ROADMAP-near-term.md)
 Game/Scene lifecycle and configuration: [docs/game-runtime.md](docs/game-runtime.md)
@@ -1202,8 +1211,8 @@ Single-config generators place the executable at `build/bin/StonePotatoes`; Visu
 
 ## Quick Start | 快速開始
 
-**Current Status:** The engine prototype and installable C++ SDK are available, along with the standalone turn-based `StonePotatoesCivilizationDemo`; a complete production game is still in progress. The main executable remains a runtime demonstration.
-**目前狀態：** 引擎原型與可安裝 C++ SDK 已可使用，另有獨立回合制 `StonePotatoesCivilizationDemo`；完整產品遊戲仍在開發中。主執行檔仍是執行環境展示。
+**Current Status:** The engine prototype and installable headless C++ SDK are available, along with the playable `StonePotatoesGameSliceDemo` and turn-based `StonePotatoesCivilizationDemo`; a complete production game is still in progress. The main executable remains a runtime demonstration.
+**目前狀態：** 引擎原型與可安裝 headless C++ SDK 已可使用，另有可玩的 `StonePotatoesGameSliceDemo` 與回合制 `StonePotatoesCivilizationDemo`；完整產品遊戲仍在開發中。主執行檔仍是執行環境展示。
 
 To contribute or experiment:
 

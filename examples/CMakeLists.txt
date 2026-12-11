@@ -47,3 +47,12 @@ add_test(NAME civilization_demo_smoke
     COMMAND StonePotatoesCivilizationDemo --smoke)
 add_test(NAME civilization_demo_loss_smoke
     COMMAND StonePotatoesCivilizationDemo --smoke-loss)
+
+# Playable Runtime/Scene input-render-gameplay vertical slice with headless smoke.
+add_executable(StonePotatoesGameSliceDemo game_slice_demo.cpp)
+target_include_directories(StonePotatoesGameSliceDemo PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(StonePotatoesGameSliceDemo
+    PRIVATE StonePotatoesAPI_CPP StonePotatoesPlatform
+            StonePotatoesRendering glfw imgui)
+add_test(NAME game_slice_demo_smoke
+    COMMAND StonePotatoesGameSliceDemo --smoke)
