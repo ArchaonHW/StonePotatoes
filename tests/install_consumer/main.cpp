@@ -72,7 +72,6 @@ public:
 };
 
 struct ConsumerPlayer {
-    float x = -8.0f;
 };
 
 struct ConsumerCrystal {
@@ -100,6 +99,11 @@ public:
         world.GetResourceManager().Insert<ConsumerGameProgress>();
         player = world.CreateEntity();
         world.AddComponent(player, ConsumerPlayer{});
+        world.AddComponent(player, StonePotatoes::Physics::Transform2D{{-8.0f, 0.0f}});
+        world.AddComponent(player, StonePotatoes::Physics::RigidBody2D{});
+        world.AddComponent(player, StonePotatoes::Physics::BoxCollider2D{{0.45f, 0.45f}});
+        AddWall(world, {{-10.0f, 0.0f}}, {{0.5f, 9.0f}});
+        AddWall(world, {{10.0f, 0.0f}}, {{0.5f, 9.0f}});
         constexpr float crystalPositions[] = {-5.0f, 0.0f, 5.0f};
         for (const float x : crystalPositions) {
             const Entity crystal = world.CreateEntity();
@@ -108,15 +112,21 @@ public:
         entered = true;
     }
 
-    void Update(World& world, float deltaTime) override {
+    void Update(World& world, float /*deltaTime*/) override {
         const auto* input = world.GetResourceManager().Get<ConsumerGameInput>();
         auto* progress = world.GetResourceManager().Get<ConsumerGameProgress>();
         auto* playerState = world.GetComponent<ConsumerPlayer>(player);
         if (!input || !progress || !playerState) return;
-        playerState->x += input->x * 5.0f * deltaTime;
+        auto* transform = world.GetComponent<
+            StonePotatoes::Physics::Transform2D>(player);
+        auto* body = world.GetComponent<
+            StonePotatoes::Physics::RigidBody2D>(player);
+        if (!transform || !body) return;
+        body->velocity.x = input->x * 5.0f;
+        body->velocity.y = 0.0f;
         world.ForEach<ConsumerCrystal>([&](Entity, ConsumerCrystal& crystal) {
             if (!crystal.collected &&
-                std::fabs(playerState->x - crystal.x) <= 0.7f) {
+                std::fabs(transform->position.x - crystal.x) <= 0.7f) {
                 crystal.collected = true;
                 ++progress->collected;
             }
@@ -128,6 +138,18 @@ public:
     Entity player;
     bool entered = false;
     bool exited = false;
+
+private:
+    static void AddWall(World& world,
+                        StonePotatoes::Physics::Transform2D transform,
+                        StonePotatoes::Physics::BoxCollider2D collider) {
+        const Entity wall = world.CreateEntity();
+        StonePotatoes::Physics::RigidBody2D body;
+        body.inverseMass = 0.0f;
+        world.AddComponent(wall, transform);
+        world.AddComponent(wall, body);
+        world.AddComponent(wall, collider);
+    }
 };
 
 class TransitionScene final : public StonePotatoes::Game::Scene {
@@ -199,6 +221,9 @@ int main(int argc, char** argv) {
     // scene through the public fixed-step Runtime until all pickups are found.
     {
         StonePotatoes::API::Runtime runtime;
+        runtime.GetWorld().GetSystemScheduler().RegisterSystem(
+            std::make_unique<StonePotatoes::Physics::Physics2DSystem>(
+                StonePotatoes::Math::Vec2{}));
         auto scene = std::make_unique<CollectibleConsumerScene>();
         auto* sceneView = scene.get();
         if (!runtime.SetFixedStep(0.1f, 4) ||
@@ -215,12 +240,16 @@ int main(int argc, char** argv) {
         for (int pickup = 0; pickup < 3; ++pickup) {
             for (int frame = 0; frame < 10; ++frame) runtime.Update(0.1f);
         }
-        const auto* player = runtime.GetWorld().GetComponent<ConsumerPlayer>(
-            sceneView->player);
+        const auto* player = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::Transform2D>(sceneView->player);
         if (!player || progress->collected != 3 ||
-            std::fabs(player->x - 7.0f) > 0.001f) {
+            std::fabs(player->position.x - 7.0f) > 0.001f) {
             return 53;
         }
+        input->x = 1.0f;
+        for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
+        if (player->position.x > 9.56f || player->position.x < 9.0f)
+            return 55;
         runtime.Stop();
         if (!sceneView->exited) return 54;
     }
