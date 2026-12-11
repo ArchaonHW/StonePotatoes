@@ -310,6 +310,16 @@ int main(int argc, char** argv) {
         auto* progress = runtime.GetWorld().GetResourceManager()
             .Get<ConsumerGameProgress>();
         if (!input || !progress) return 52;
+        auto* playerBody = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::RigidBody2D>(sceneView->player);
+        auto* playerTransform = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::Transform2D>(sceneView->player);
+        if (!playerBody || !playerTransform) return 56;
+        playerTransform->position = {8.0f, 3.0f};
+        runtime.Update(0.1f);
+        if (progress->won) return 59;
+        playerBody->velocity = {};
+        playerTransform->position = {-8.0f, 0.0f};
         input->x = 1.0f;
         for (int pickup = 0; pickup < 3; ++pickup) {
             for (int frame = 0; frame < 10; ++frame) runtime.Update(0.1f);
@@ -320,13 +330,14 @@ int main(int argc, char** argv) {
             player->position.x < 5.2f || player->position.x > 5.5f) {
             return 53;
         }
-        auto* playerBody = runtime.GetWorld().GetComponent<
-            StonePotatoes::Physics::RigidBody2D>(sceneView->player);
-        auto* playerTransform = runtime.GetWorld().GetComponent<
-            StonePotatoes::Physics::Transform2D>(sceneView->player);
         const auto* crateBefore = runtime.GetWorld().GetComponent<
             StonePotatoes::Physics::Transform2D>(sceneView->crate);
-        if (!playerBody || !playerTransform || !crateBefore) return 56;
+        if (!crateBefore) return 56;
+        playerBody->velocity = {};
+        playerTransform->position = {8.0f, 3.0f};
+        input->x = 0.0f;
+        runtime.Update(0.1f);
+        if (progress->won) return 59;
         playerBody->velocity = {};
         playerTransform->position = {-2.0f, 3.0f};
         input->x = 1.0f;
