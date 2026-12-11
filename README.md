@@ -464,7 +464,7 @@ Northland force; aggressive exchanges damage for higher losses, while defense
 reduces both outgoing damage and incoming losses. Monthly projections include
 the selected stance. The demo reports cumulative losses, remaining forces, and
 whether the engagement continues. Southbank chooses its stance deterministically:
-defensive below 75% supply readiness or when outnumbered by more than 25%,
+defensive below 75% combat readiness or when outnumbered by more than 25%,
 aggressive with full readiness and at least a 15% force advantage, balanced
 otherwise. The battle log shows the choice and reason; replay recomputes it, so
 save format stores player stances and battlefield selection while deriving the
@@ -476,12 +476,15 @@ fronts are not modeled. Before declaring war, choose the Southbank river
 crossing (15% defender protection), open plains (neutral), or Northland
 highlands (15% attacker protection). A defensive stance adds 25 percentage
 points of protection to its side; the panel shows each side's base and effective
-terrain protection. The panel
+terrain protection. A deterministic four-month weather cycle is forecast in the
+panel: rain adds 10 percentage points at river crossings and scales readiness
+to 90%; snow adds 10 points in the highlands and scales readiness to 80%; clear
+weather has no modifier. Weather derives from the battle month, so preview and
+replay need no random state or save-format change. The panel
 shows current military supply reserves. Each
 battle volley costs one monthly ration per surviving battlefield troop, queued
-for the next Advance; the reserve-to-demand ratio scales combat morale from
-50% to 100%, with full effectiveness when at least one monthly ration is in
-reserve.
+for the next Advance; supply readiness scales combat effectiveness from 50% to
+100%, then weather applies its additional readiness factor.
 Save format v4 records battlefield selection; v1/v2/v3 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
