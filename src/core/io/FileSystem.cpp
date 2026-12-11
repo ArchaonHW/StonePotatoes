@@ -1,8 +1,25 @@
 #include "FileSystem.h"
 #include "../logging/Logger.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <limits>
 #include <filesystem>
 #include <system_error>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace StonePotatoes {
 namespace IO {
@@ -224,6 +241,109 @@ bool FileSystem::WriteBinaryFile(const char* path, const void* data, size_t size
         return false;
     }
     return file.Write(data, size) == size;
+}
+
+bool FileSystem::WriteBinaryFileAtomic(const char* path, const void* data,
+                                       size_t size) {
+    if (!path || (size != 0 && !data)) {
+        STONEPOTATOES_LOG_ERROR("FileSystem::WriteBinaryFileAtomic received invalid arguments");
+        return false;
+    }
+    const std::filesystem::path destination = ToPath(path);
+    if (destination.empty()) return false;
+
+    static std::atomic<uint64_t> sequence{0};
+    constexpr unsigned kMaxNameAttempts = 32;
+    for (unsigned attempt = 0; attempt < kMaxNameAttempts; ++attempt) {
+        const uint64_t id = sequence.fetch_add(1, std::memory_order_relaxed);
+        std::filesystem::path temporary = destination;
+#if defined(_WIN32)
+        std::wstring suffix = L".tmp." + std::to_wstring(
+            static_cast<unsigned long long>(GetCurrentProcessId())) + L"." +
+            std::to_wstring(static_cast<unsigned long long>(id));
+        temporary += suffix;
+        HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
+                continue;
+            STONEPOTATOES_LOG_ERROR("FileSystem: cannot create temporary save for %s", path);
+            return false;
+        }
+
+        bool writtenAll = true;
+        size_t offset = 0;
+        const auto* source = static_cast<const uint8_t*>(data);
+        while (offset < size) {
+            const DWORD chunk = static_cast<DWORD>(std::min<size_t>(
+                size - offset, std::numeric_limits<DWORD>::max()));
+            DWORD written = 0;
+            if (!WriteFile(file, source + offset, chunk, &written, nullptr) ||
+                written == 0) {
+                writtenAll = false;
+                break;
+            }
+            offset += written;
+        }
+        if (writtenAll && !FlushFileBuffers(file)) writtenAll = false;
+        if (!CloseHandle(file)) writtenAll = false;
+        if (!writtenAll) {
+            DeleteFileW(temporary.c_str());
+            STONEPOTATOES_LOG_ERROR("FileSystem: failed writing temporary file for %s", path);
+            return false;
+        }
+        if (!MoveFileExW(temporary.c_str(), destination.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            DeleteFileW(temporary.c_str());
+            STONEPOTATOES_LOG_ERROR("FileSystem: cannot replace %s with completed temporary file", path);
+            return false;
+        }
+#else
+        const std::string suffix = ".tmp." + std::to_string(
+            static_cast<unsigned long long>(::getpid())) + "." +
+            std::to_string(static_cast<unsigned long long>(id));
+        temporary += suffix;
+        const int file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL,
+                                0666);
+        if (file < 0) {
+            if (errno == EEXIST) continue;
+            STONEPOTATOES_LOG_ERROR("FileSystem: cannot create temporary save for %s", path);
+            return false;
+        }
+
+        bool writtenAll = true;
+        size_t offset = 0;
+        const auto* source = static_cast<const uint8_t*>(data);
+        while (offset < size) {
+            const size_t chunk = std::min<size_t>(
+                size - offset, static_cast<size_t>(std::numeric_limits<ssize_t>::max()));
+            const ssize_t written = ::write(file, source + offset, chunk);
+            if (written < 0 && errno == EINTR) continue;
+            if (written <= 0) {
+                writtenAll = false;
+                break;
+            }
+            offset += static_cast<size_t>(written);
+        }
+        if (writtenAll && ::fsync(file) != 0) writtenAll = false;
+        if (::close(file) != 0) writtenAll = false;
+        if (!writtenAll) {
+            ::unlink(temporary.c_str());
+            STONEPOTATOES_LOG_ERROR("FileSystem: failed writing temporary file for %s", path);
+            return false;
+        }
+        if (::rename(temporary.c_str(), destination.c_str()) != 0) {
+            ::unlink(temporary.c_str());
+            STONEPOTATOES_LOG_ERROR("FileSystem: cannot replace %s with completed temporary file", path);
+            return false;
+        }
+#endif
+        return true;
+    }
+
+    STONEPOTATOES_LOG_ERROR("FileSystem: could not reserve a unique temporary file for %s", path);
+    return false;
 }
 
 bool FileSystem::CreateDirectories(const char* path) {
