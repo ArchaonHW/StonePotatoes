@@ -894,7 +894,9 @@ mesh submission using the same geometry and transforms. It reports CPU
 submission/frame p50/p95, logical draws, API geometry payload, and estimated
 Vulkan geometry upload sizes. Frame time includes presentation/vsync. Compare
 on the same machine, backend, instance count, and display settings; the
-benchmark does not claim a speedup without collected timings.
+benchmark does not claim a speedup without collected timings. The Vulkan CI
+job records a Mesa software-driver reference in its Actions summary; it is not
+a substitute for a target-hardware measurement.
 
 引擎目前已有 2D atlas 精靈路徑、CPU 投影三角面及 Vulkan indexed mesh 路徑。三角面提供平面 Cook-Torrance
 PBR；Vulkan indexed mesh 提供使用頂點法線的 per-pixel metallic-roughness 光照。2D 接受 RGBA8 atlas，
@@ -918,6 +920,8 @@ ImGui draw data 頂點／索引／command 數。Frame 時間包含呈現，可�
 使用相同幾何與 transform，輸出 CPU 提交／frame 時間 p50/p95、logical draw 數、
 API 幾何資料量及 Vulkan 幾何上傳量估算。Frame 時間包含呈現與 vsync；比較時應
 固定機器、backend、實例數與顯示設定。取得實測數據前不宣稱效能提升。
+Vulkan CI 會在 Actions 摘要記錄 Mesa 軟體 driver 的參考數據；該數據不能
+取代目標硬體量測，也不作為 CI 效能門檻。
 
 - Image-based lighting and textured PBR
   基於影像光照與紋理 PBR
