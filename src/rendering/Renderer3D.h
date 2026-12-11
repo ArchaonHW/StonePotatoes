@@ -33,6 +33,10 @@ public:
     std::vector<ProjectedTriangle> ProjectTriangles(
         const glm::vec2& viewport) const;
     glm::mat4 ViewProjection(const glm::vec2& viewport) const;
+    const glm::vec3& CameraPosition() const;
+    const glm::vec3& PbrLightDirection() const;
+    const glm::vec3& PbrLightRadiance() const;
+    const glm::vec3& PbrAmbientRadiance() const;
     void Flush(ImDrawList* drawList, const glm::vec2& viewport);
     void Clear();
 

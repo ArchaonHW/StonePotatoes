@@ -87,6 +87,12 @@ public:
     void DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
                            std::span<const std::uint32_t> indices,
                            const glm::vec3& color);
+    // Per-pixel opaque metallic-roughness mesh shading on Vulkan. CPU-only
+    // builds route triangles through the existing flat PBR reference path.
+    void DrawIndexedPbrMesh3D(std::span<const glm::vec3> vertices,
+                              std::span<const glm::vec3> normals,
+                              std::span<const std::uint32_t> indices,
+                              const PBRMaterial& material);
 
     // Immediate-mode ImGui API | ImGui 即時模式 API
     void BeginImGui();
