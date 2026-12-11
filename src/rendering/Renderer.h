@@ -23,7 +23,9 @@ namespace Rendering {
 class Renderer {
 public:
     using Texture2DHandle = std::uint32_t;
+    using IndexedMesh3DHandle = std::uint32_t;
     static constexpr Texture2DHandle InvalidTexture2D = 0;
+    static constexpr IndexedMesh3DHandle InvalidIndexedMesh3D = 0;
 
     struct Config {
         int width = 1280;
@@ -93,6 +95,18 @@ public:
                            std::span<const std::uint32_t> indices,
                            const glm::vec3& color,
                            const glm::mat4& modelTransform);
+    // Retained mesh geometry is renderer-owned and can be drawn many times.
+    IndexedMesh3DHandle CreateIndexedMesh3D(
+        std::span<const glm::vec3> vertices,
+        std::span<const std::uint32_t> indices);
+    IndexedMesh3DHandle CreateIndexedPbrMesh3D(
+        std::span<const glm::vec3> vertices,
+        std::span<const glm::vec3> normals,
+        std::span<const std::uint32_t> indices);
+    bool DestroyIndexedMesh3D(IndexedMesh3DHandle mesh);
+    void DrawIndexedMesh3D(IndexedMesh3DHandle mesh,
+                           const glm::vec3& color,
+                           const glm::mat4& modelTransform = glm::mat4(1.0f));
     // Per-pixel opaque metallic-roughness mesh shading on Vulkan. CPU-only
     // builds route triangles through the existing flat PBR reference path.
     void DrawIndexedPbrMesh3D(std::span<const glm::vec3> vertices,
@@ -105,6 +119,9 @@ public:
                               std::span<const std::uint32_t> indices,
                               const PBRMaterial& material,
                               const glm::mat4& modelTransform);
+    void DrawIndexedPbrMesh3D(
+        IndexedMesh3DHandle mesh, const PBRMaterial& material,
+        const glm::mat4& modelTransform = glm::mat4(1.0f));
 
     // Immediate-mode ImGui API | ImGui 即時模式 API
     void BeginImGui();
