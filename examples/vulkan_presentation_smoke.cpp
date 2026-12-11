@@ -67,6 +67,11 @@ int main(int argc, char** argv) {
                      presentation.LastError().c_str());
         return 1;
     }
+    if (presentation.GetDepthFormat() == VK_FORMAT_UNDEFINED) {
+        std::fprintf(stderr, "Vulkan presentation has no depth attachment\n");
+        presentation.Shutdown();
+        return 1;
+    }
 
     bool resizeVerified = resizeAtFrame < 0;
     for (int frame = 0;
@@ -112,6 +117,12 @@ int main(int argc, char** argv) {
             if (presentation.GetSwapchainGeneration() == oldGeneration) {
                 std::fprintf(stderr,
                     "Vulkan swapchain was not recreated after resize\n");
+                presentation.Shutdown();
+                return 1;
+            }
+            if (presentation.GetDepthFormat() == VK_FORMAT_UNDEFINED) {
+                std::fprintf(stderr,
+                    "Vulkan depth attachment was not recreated after resize\n");
                 presentation.Shutdown();
                 return 1;
             }

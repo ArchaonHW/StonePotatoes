@@ -17,9 +17,40 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <fstream>
+#include <limits>
 #include <utility>
+#include <vector>
 
 namespace StonePotatoes::Rendering {
+
+namespace {
+struct IndexedMeshRange {
+    std::uint32_t firstIndex = 0;
+    std::uint32_t indexCount = 0;
+    glm::vec4 color{1.0f};
+};
+
+struct MeshPushConstants {
+    glm::mat4 viewProjection{1.0f};
+    glm::vec4 color{1.0f};
+};
+static_assert(sizeof(glm::vec3) == sizeof(float) * 3);
+static_assert(sizeof(MeshPushConstants) == sizeof(float) * 20);
+
+std::vector<std::uint32_t> ReadSpirv(const char* path) {
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    if (!stream) return {};
+    const std::streamsize size = stream.tellg();
+    if (size <= 0 || size % sizeof(std::uint32_t) != 0) return {};
+    std::vector<std::uint32_t> words(static_cast<std::size_t>(size) /
+                                     sizeof(std::uint32_t));
+    stream.seekg(0);
+    if (!stream.read(reinterpret_cast<char*>(words.data()), size)) return {};
+    return words;
+}
+} // namespace
 
 struct Renderer::Impl {
     explicit Impl(std::shared_ptr<GPU::VulkanContext> sharedContext)
@@ -30,6 +61,13 @@ struct Renderer::Impl {
     std::unique_ptr<VulkanPresentationSmoke> presentation;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     VkRenderPass imguiPipelineRenderPass = VK_NULL_HANDLE;
+    VkPipeline meshPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout meshPipelineLayout = VK_NULL_HANDLE;
+    VkRenderPass meshPipelineRenderPass = VK_NULL_HANDLE;
+    std::uint64_t meshPipelineGeneration = 0;
+    std::vector<glm::vec3> indexedVertices;
+    std::vector<std::uint32_t> indexedIndices;
+    std::vector<IndexedMeshRange> indexedMeshes;
     Detail::Renderer2D sprites2D;
     Detail::Renderer3D geometry3D;
     glm::vec2 viewCenter{0.0f, 0.0f};
@@ -65,6 +103,227 @@ struct Renderer::Impl {
                                       &descriptorPool) == VK_SUCCESS;
     }
 
+    bool CreateMeshPipeline() {
+#ifdef SP_RENDERING_MESH_SHADERS
+        const auto generation = presentation->GetSwapchainGeneration();
+        const VkRenderPass renderPass = presentation->GetRenderPass();
+        if (meshPipeline && meshPipelineRenderPass == renderPass &&
+            meshPipelineGeneration == generation)
+            return true;
+        if (meshPipeline) vkDestroyPipeline(context->GetDevice(), meshPipeline,
+                                             nullptr);
+        meshPipeline = VK_NULL_HANDLE;
+        const auto vertexWords = ReadSpirv(
+            SP_RENDERING_SHADER_DIR "/indexed_mesh.vert.spv");
+        const auto fragmentWords = ReadSpirv(
+            SP_RENDERING_SHADER_DIR "/indexed_mesh.frag.spv");
+        if (vertexWords.empty() || fragmentWords.empty()) return false;
+        const auto makeShader = [&](const std::vector<std::uint32_t>& words,
+                                    VkShaderModule& module) {
+            VkShaderModuleCreateInfo info{
+                VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+            info.codeSize = words.size() * sizeof(std::uint32_t);
+            info.pCode = words.data();
+            return vkCreateShaderModule(context->GetDevice(), &info, nullptr,
+                                        &module) == VK_SUCCESS;
+        };
+        VkShaderModule vertexModule = VK_NULL_HANDLE;
+        VkShaderModule fragmentModule = VK_NULL_HANDLE;
+        if (!makeShader(vertexWords, vertexModule) ||
+            !makeShader(fragmentWords, fragmentModule)) {
+            if (vertexModule) vkDestroyShaderModule(context->GetDevice(),
+                                                    vertexModule, nullptr);
+            if (fragmentModule) vkDestroyShaderModule(context->GetDevice(),
+                                                      fragmentModule, nullptr);
+            return false;
+        }
+        VkPipelineShaderStageCreateInfo stages[2]{};
+        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = vertexModule;
+        stages[0].pName = "main";
+        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = fragmentModule;
+        stages[1].pName = "main";
+        VkVertexInputBindingDescription binding{0, sizeof(glm::vec3),
+                                                VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription attribute{
+            0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+        VkPipelineVertexInputStateCreateInfo vertexInput{
+            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        vertexInput.vertexBindingDescriptionCount = 1;
+        vertexInput.pVertexBindingDescriptions = &binding;
+        vertexInput.vertexAttributeDescriptionCount = 1;
+        vertexInput.pVertexAttributeDescriptions = &attribute;
+        VkPipelineInputAssemblyStateCreateInfo assembly{
+            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewport{
+            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        viewport.viewportCount = 1;
+        viewport.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rasterization{
+            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterization.cullMode = VK_CULL_MODE_NONE;
+        rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterization.lineWidth = 1.0f;
+        VkPipelineMultisampleStateCreateInfo multisample{
+            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo depth{
+            VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+        depth.depthTestEnable = VK_TRUE;
+        depth.depthWriteEnable = VK_TRUE;
+        depth.depthCompareOp = VK_COMPARE_OP_LESS;
+        VkPipelineColorBlendAttachmentState blendAttachment{};
+        blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
+            VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+            VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo blend{
+            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        blend.attachmentCount = 1;
+        blend.pAttachments = &blendAttachment;
+        constexpr VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT,
+                                                  VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dynamic{
+            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dynamic.dynamicStateCount = 2;
+        dynamic.pDynamicStates = dynamicStates;
+        if (!meshPipelineLayout) {
+            VkPushConstantRange pushRange{VK_SHADER_STAGE_VERTEX_BIT, 0,
+                                          sizeof(MeshPushConstants)};
+            VkPipelineLayoutCreateInfo layout{
+                VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+            layout.pushConstantRangeCount = 1;
+            layout.pPushConstantRanges = &pushRange;
+            if (vkCreatePipelineLayout(context->GetDevice(), &layout, nullptr,
+                                       &meshPipelineLayout) != VK_SUCCESS) {
+                vkDestroyShaderModule(context->GetDevice(), vertexModule, nullptr);
+                vkDestroyShaderModule(context->GetDevice(), fragmentModule, nullptr);
+                return false;
+            }
+        }
+        VkGraphicsPipelineCreateInfo pipelineInfo{
+            VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &assembly;
+        pipelineInfo.pViewportState = &viewport;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisample;
+        pipelineInfo.pDepthStencilState = &depth;
+        pipelineInfo.pColorBlendState = &blend;
+        pipelineInfo.pDynamicState = &dynamic;
+        pipelineInfo.layout = meshPipelineLayout;
+        pipelineInfo.renderPass = renderPass;
+        pipelineInfo.subpass = 0;
+        const VkResult result = vkCreateGraphicsPipelines(
+            context->GetDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr,
+            &meshPipeline);
+        vkDestroyShaderModule(context->GetDevice(), vertexModule, nullptr);
+        vkDestroyShaderModule(context->GetDevice(), fragmentModule, nullptr);
+        if (result != VK_SUCCESS) return false;
+        meshPipelineRenderPass = renderPass;
+        meshPipelineGeneration = generation;
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    void ShutdownMeshPipeline() {
+        if (!context || !context->GetDevice()) return;
+        if (meshPipeline) vkDestroyPipeline(context->GetDevice(), meshPipeline,
+                                             nullptr);
+        if (meshPipelineLayout) vkDestroyPipelineLayout(context->GetDevice(),
+                                                         meshPipelineLayout,
+                                                         nullptr);
+        meshPipeline = VK_NULL_HANDLE;
+        meshPipelineLayout = VK_NULL_HANDLE;
+        meshPipelineRenderPass = VK_NULL_HANDLE;
+        meshPipelineGeneration = 0;
+    }
+
+    bool UploadBuffer(VkBufferUsageFlags usage, const void* data,
+                      VkDeviceSize size, VkBuffer& buffer,
+                      VkDeviceMemory& memory) {
+        if (size == 0) return false;
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = size;
+        info.usage = usage;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        const VkDevice device = context->GetDevice();
+        if (vkCreateBuffer(device, &info, nullptr, &buffer) != VK_SUCCESS)
+            return false;
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements(device, buffer, &requirements);
+        VkPhysicalDeviceMemoryProperties properties{};
+        vkGetPhysicalDeviceMemoryProperties(context->GetPhysicalDevice(),
+                                             &properties);
+        uint32_t memoryType = UINT32_MAX;
+        for (uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
+            if ((requirements.memoryTypeBits & (1u << i)) &&
+                (properties.memoryTypes[i].propertyFlags &
+                 (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                    (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+                memoryType = i;
+                break;
+            }
+        }
+        if (memoryType == UINT32_MAX) return false;
+        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        allocate.allocationSize = requirements.size;
+        allocate.memoryTypeIndex = memoryType;
+        if (vkAllocateMemory(device, &allocate, nullptr, &memory) != VK_SUCCESS)
+            return false;
+        if (vkBindBufferMemory(device, buffer, memory, 0) != VK_SUCCESS)
+            return false;
+        void* mapped = nullptr;
+        if (vkMapMemory(device, memory, 0, size, 0, &mapped) != VK_SUCCESS)
+            return false;
+        std::memcpy(mapped, data, static_cast<std::size_t>(size));
+        vkUnmapMemory(device, memory);
+        return true;
+    }
+
+    void RecordIndexedMeshes(VkCommandBuffer commandBuffer,
+                             const VkExtent2D& extent,
+                             const glm::mat4& viewProjection,
+                             VkBuffer vertexBuffer, VkBuffer indexBuffer) {
+#ifdef SP_RENDERING_MESH_SHADERS
+        if (indexedMeshes.empty() || !meshPipeline) return;
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          meshPipeline);
+        const VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+        vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0,
+                             VK_INDEX_TYPE_UINT32);
+        VkViewport viewport{0.0f, 0.0f, static_cast<float>(extent.width),
+                            static_cast<float>(extent.height), 0.0f, 1.0f};
+        VkRect2D scissor{{0, 0}, extent};
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+        for (const auto& range : indexedMeshes) {
+            const MeshPushConstants push{viewProjection, range.color};
+            vkCmdPushConstants(commandBuffer, meshPipelineLayout,
+                VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
+            vkCmdDrawIndexed(commandBuffer, range.indexCount, 1,
+                             range.firstIndex, 0, 0);
+        }
+#else
+        (void)commandBuffer;
+        (void)extent;
+        (void)viewProjection;
+        (void)vertexBuffer;
+        (void)indexBuffer;
+#endif
+    }
+
     bool InitializeImGui() {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -98,6 +357,7 @@ struct Renderer::Impl {
 
     void ShutdownImGui() {
         if (context && context->GetDevice()) vkDeviceWaitIdle(context->GetDevice());
+        ShutdownMeshPipeline();
         sprites2D.ReleaseUserTextureReferences();
         if (imguiVulkan) ImGui_ImplVulkan_Shutdown();
         imguiVulkan = false;
@@ -175,6 +435,59 @@ bool Renderer::EndFrame() {
     im.sprites2D.Flush(ImGui::GetBackgroundDrawList(),
                        {ImGui::GetIO().DisplaySize.x,
                         ImGui::GetIO().DisplaySize.y});
+    VkBuffer vertexBuffer = VK_NULL_HANDLE;
+    VkBuffer indexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+    VkDeviceMemory indexMemory = VK_NULL_HANDLE;
+    bool meshUploadReady = false;
+    bool meshFallbackQueued = false;
+    if (!im.indexedMeshes.empty() && !im.indexedVertices.empty() &&
+        !im.indexedIndices.empty() &&
+        im.indexedVertices.size() <= std::numeric_limits<VkDeviceSize>::max() /
+                                         sizeof(glm::vec3) &&
+        im.indexedIndices.size() <= std::numeric_limits<VkDeviceSize>::max() /
+                                        sizeof(std::uint32_t)) {
+        const VkDeviceSize vertexBytes =
+            im.indexedVertices.size() * sizeof(glm::vec3);
+        const VkDeviceSize indexBytes =
+            im.indexedIndices.size() * sizeof(std::uint32_t);
+        meshUploadReady = im.UploadBuffer(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            im.indexedVertices.data(), vertexBytes, vertexBuffer, vertexMemory) &&
+            im.UploadBuffer(VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                im.indexedIndices.data(), indexBytes, indexBuffer, indexMemory);
+        if (!meshUploadReady) {
+            STONEPOTATOES_LOG_ERROR("Vulkan indexed mesh buffer upload failed");
+            meshFallbackQueued = true;
+            for (const auto& range : im.indexedMeshes) {
+                for (std::uint32_t i = 0; i + 2 < range.indexCount; i += 3) {
+                    const auto base = range.firstIndex + i;
+                    const auto color = glm::vec3(range.color);
+                    im.geometry3D.DrawTriangle(
+                        im.indexedVertices[im.indexedIndices[base]],
+                        im.indexedVertices[im.indexedIndices[base + 1]],
+                        im.indexedVertices[im.indexedIndices[base + 2]], color);
+                }
+            }
+        }
+        if (meshUploadReady && !im.CreateMeshPipeline()) {
+            STONEPOTATOES_LOG_ERROR("Vulkan indexed mesh pipeline creation failed");
+            meshUploadReady = false;
+            meshFallbackQueued = true;
+            for (const auto& range : im.indexedMeshes) {
+                for (std::uint32_t i = 0; i + 2 < range.indexCount; i += 3) {
+                    const auto base = range.firstIndex + i;
+                    im.geometry3D.DrawTriangle(
+                        im.indexedVertices[im.indexedIndices[base]],
+                        im.indexedVertices[im.indexedIndices[base + 1]],
+                        im.indexedVertices[im.indexedIndices[base + 2]],
+                        glm::vec3(range.color));
+                }
+            }
+        }
+    }
+    if (meshFallbackQueued)
+        im.geometry3D.Flush(ImGui::GetBackgroundDrawList(),
+            {ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y});
     ImGui::Render();
     VkClearColorValue clear{};
     clear.float32[0] = 0.1f;
@@ -183,7 +496,8 @@ bool Renderer::EndFrame() {
     clear.float32[3] = 1.0f;
     ImDrawData* drawData = ImGui::GetDrawData();
     const bool presented = im.presentation->PresentFrame(
-        clear, [&im, drawData](VkCommandBuffer commandBuffer) {
+        clear, [&im, drawData, meshUploadReady, vertexBuffer,
+                indexBuffer](VkCommandBuffer commandBuffer) {
             const VkRenderPass renderPass = im.presentation->GetRenderPass();
             if (renderPass != im.imguiPipelineRenderPass) {
                 ImGui_ImplVulkan_PipelineInfo pipelineInfo{};
@@ -193,8 +507,29 @@ bool Renderer::EndFrame() {
                 ImGui_ImplVulkan_CreateMainPipeline(&pipelineInfo);
                 im.imguiPipelineRenderPass = renderPass;
             }
+            if (meshUploadReady) {
+                if (im.CreateMeshPipeline()) {
+                    const VkExtent2D extent = im.presentation->GetExtent();
+                    const glm::mat4 viewProjection = im.geometry3D.ViewProjection(
+                        {static_cast<float>(extent.width),
+                         static_cast<float>(extent.height)});
+                    im.RecordIndexedMeshes(commandBuffer, extent,
+                        viewProjection, vertexBuffer, indexBuffer);
+                } else {
+                    STONEPOTATOES_LOG_ERROR(
+                        "Vulkan indexed mesh pipeline recreation failed");
+                }
+            }
             ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
         });
+    const VkDevice device = im.context->GetDevice();
+    if (vertexBuffer) vkDestroyBuffer(device, vertexBuffer, nullptr);
+    if (vertexMemory) vkFreeMemory(device, vertexMemory, nullptr);
+    if (indexBuffer) vkDestroyBuffer(device, indexBuffer, nullptr);
+    if (indexMemory) vkFreeMemory(device, indexMemory, nullptr);
+    im.indexedVertices.clear();
+    im.indexedIndices.clear();
+    im.indexedMeshes.clear();
     if (!presented) {
         STONEPOTATOES_LOG_ERROR("Vulkan renderer frame failed: %s",
                                 im.presentation->LastError().c_str());
@@ -288,6 +623,43 @@ void Renderer::DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
                                  const glm::vec3& c,
                                  const PBRMaterial& material) {
     m_Impl->geometry3D.DrawPbrTriangle(a, b, c, material);
+}
+
+void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
+                                 std::span<const std::uint32_t> indices,
+                                 const glm::vec3& color) {
+    if (vertices.size() < 3 || indices.empty() || indices.size() % 3 != 0 ||
+        indices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        !std::isfinite(color.x) || !std::isfinite(color.y) ||
+        !std::isfinite(color.z) ||
+        vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        m_Impl->indexedVertices.size() >
+            std::numeric_limits<std::uint32_t>::max() - vertices.size() ||
+        m_Impl->indexedIndices.size() >
+            std::numeric_limits<std::uint32_t>::max() - indices.size())
+        return;
+    for (const auto& vertex : vertices)
+        if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) ||
+            !std::isfinite(vertex.z)) return;
+    for (std::uint32_t index : indices)
+        if (index >= vertices.size()) return;
+#ifdef SP_RENDERING_MESH_SHADERS
+    const auto firstIndex = static_cast<std::uint32_t>(
+        m_Impl->indexedIndices.size());
+    const auto vertexOffset = static_cast<std::uint32_t>(
+        m_Impl->indexedVertices.size());
+    m_Impl->indexedVertices.insert(m_Impl->indexedVertices.end(),
+                                   vertices.begin(), vertices.end());
+    for (std::uint32_t index : indices)
+        m_Impl->indexedIndices.push_back(vertexOffset + index);
+    m_Impl->indexedMeshes.push_back({firstIndex,
+        static_cast<std::uint32_t>(indices.size()),
+        glm::vec4(glm::clamp(color, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f)});
+#else
+    for (std::size_t index = 0; index < indices.size(); index += 3)
+        m_Impl->geometry3D.DrawTriangle(vertices[indices[index]],
+            vertices[indices[index + 1]], vertices[indices[index + 2]], color);
+#endif
 }
 
 void Renderer::BeginImGui() {
@@ -496,6 +868,23 @@ void Renderer::DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
                                  const glm::vec3& c,
                                  const PBRMaterial& material) {
     m_Impl->geometry3D.DrawPbrTriangle(a, b, c, material);
+}
+
+void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
+                                 std::span<const std::uint32_t> indices,
+                                 const glm::vec3& color) {
+    if (vertices.size() < 3 || indices.empty() || indices.size() % 3 != 0 ||
+        !std::isfinite(color.x) || !std::isfinite(color.y) ||
+        !std::isfinite(color.z))
+        return;
+    for (const auto& vertex : vertices)
+        if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) ||
+            !std::isfinite(vertex.z)) return;
+    for (std::uint32_t index : indices)
+        if (index >= vertices.size()) return;
+    for (std::size_t index = 0; index < indices.size(); index += 3)
+        m_Impl->geometry3D.DrawTriangle(vertices[indices[index]],
+            vertices[indices[index + 1]], vertices[indices[index + 2]], color);
 }
 
 void Renderer::BeginImGui() {

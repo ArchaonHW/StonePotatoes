@@ -6,26 +6,26 @@
 
 The renderer presents through a shared Vulkan context when Vulkan is available,
 with a CPU-only OpenGL fallback. Its 2D path has atlas-backed sprites, stable
-layer ordering, and animation. Its 3D path currently CPU-projects and
-painter-sorts triangles; an opt-in metallic-roughness PBR slice evaluates
-direct lighting per flat triangle. This makes visibility correctness and
-per-pixel shading the next 3D gaps, while repeated sprite submission is the
-potential 2D scaling opportunity.
+layer ordering, and animation. 3D includes a CPU-projected triangle path, an
+opt-in flat metallic-roughness PBR slice, and an optional Vulkan indexed opaque
+mesh pass with per-swapchain depth attachments. GPU PBR and 2D sprite batching
+remain follow-up opportunities.
 
 ## Decision proposal
 
 ### 3D first: depth-tested indexed mesh pass
 
-Build an optional Vulkan scene pass around vertex/index buffers, a depth
-attachment, and dynamic rendering. This directly addresses intersecting and
-overlapping surfaces, which painter sorting cannot render correctly, and
-provides the right place for the existing PBR model to run in a fragment
-shader. Keep Vulkan handles internal and keep CPU-only builds supported.
+The first pass uses vertex/index buffers and a depth attachment to correctly
+resolve overlapping opaque meshes. Keep Vulkan handles internal and CPU-only
+builds supported. Issue #206 implements this with the renderer's current
+Vulkan 1.1 render-pass path, including per-image depth resources that follow
+swapchain resize and shutdown.
 
-Prefer core Vulkan 1.3 dynamic rendering as the baseline. Vulkan 1.4 guidance
-recommends `vkCmdBeginRendering` / `vkCmdEndRendering` over render-pass objects
-for new code. Capability checks and the project's minimum Vulkan version still
-need to be decided before implementation.
+Dynamic rendering remains the preferred next architecture step once the
+project establishes an API 1.3 or extension-capability path. Dynamic rendering
+is core in Vulkan 1.3; the current presentation device request remains Vulkan
+1.1, so the initial mesh pass deliberately uses render-pass objects for
+compatibility. [Khronos documents dynamic rendering as core Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html).
 
 Start with opaque static meshes and a depth attachment. Add GPU PBR in a
 follow-up after the depth-tested pass is validated. Defer image-based lighting,

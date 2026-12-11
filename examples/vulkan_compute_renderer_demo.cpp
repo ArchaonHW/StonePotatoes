@@ -9,6 +9,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string_view>
@@ -136,8 +137,8 @@ int RunDemo(uint32_t maxFrames) {
     while (!renderer.ShouldClose() &&
            (maxFrames == 0 || renderedFrames < maxFrames)) {
         renderer.BeginFrame();
-        // A small tetrahedron exercises painter sorting; its front face uses
-        // the opt-in metallic-roughness PBR material path.
+        // A small tetrahedron exercises the CPU triangle/PBR path. The indexed
+        // quads below exercise depth-tested Vulkan opaque mesh submission.
         renderer.DrawPbrTriangle3D({-0.8f, -0.6f, 0.5f},
                                    {0.8f, -0.6f, 0.5f},
                                    {0.0f, 0.8f, 0.5f},
@@ -154,6 +155,17 @@ int RunDemo(uint32_t maxFrames) {
                                 {0.0f, 0.0f, -0.8f},
                                 {-0.8f, -0.6f, 0.5f},
                                 {0.9f, 0.72f, 0.12f});
+        constexpr glm::vec3 nearQuad[] = {
+            {1.2f, -0.2f, 0.8f}, {2.0f, -0.2f, 0.8f},
+            {2.0f, 0.6f, 0.8f}, {1.2f, 0.6f, 0.8f}};
+        constexpr glm::vec3 farQuad[] = {
+            {1.2f, -0.2f, 0.0f}, {2.0f, -0.2f, 0.0f},
+            {2.0f, 0.6f, 0.0f}, {1.2f, 0.6f, 0.0f}};
+        constexpr std::uint32_t quadIndices[]{0, 1, 2, 2, 3, 0};
+        // Submit the near face first and the farther one second. The depth
+        // attachment must preserve the near face independent of draw order.
+        renderer.DrawIndexedMesh3D(nearQuad, quadIndices, {0.95f, 0.12f, 0.08f});
+        renderer.DrawIndexedMesh3D(farQuad, quadIndices, {0.1f, 0.2f, 0.95f});
         renderer.DrawSprite2D(atlas, {-1.35f, -0.9f}, {0.35f, 0.35f},
                               {0.0f, 0.0f, 0.5f, 0.5f}, 0.0f,
                               {1.0f, 1.0f, 1.0f, 1.0f}, 1);
@@ -179,6 +191,7 @@ int RunDemo(uint32_t maxFrames) {
         renderer.BeginImGui();
         ImGui::Text("Device: %s", compute.GetCaps().name.c_str());
         ImGui::Text("Shared VkDevice: verified");
+        ImGui::Text("Indexed mesh: depth-tested (near face submitted first)");
         ImGui::Text("SAXPY values checked: %u", kElementCount);
         ImGui::Text("GPU: %.3f ms | wall: %.3f ms", dispatch.gpuMs,
                     dispatch.wallMs);

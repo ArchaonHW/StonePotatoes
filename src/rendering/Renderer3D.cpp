@@ -236,6 +236,16 @@ std::vector<ProjectedTriangle> Renderer3D::ProjectTriangles(
     return projected;
 }
 
+glm::mat4 Renderer3D::ViewProjection(const glm::vec2& viewport) const {
+    if (!IsFinite(viewport) || viewport.x <= 0.0f || viewport.y <= 0.0f)
+        return glm::mat4(1.0f);
+    glm::mat4 projection = glm::perspectiveRH_ZO(
+        m_VerticalFovRadians, viewport.x / viewport.y, m_NearPlane,
+        m_FarPlane);
+    projection[1][1] *= -1.0f;
+    return projection * glm::lookAtRH(m_Position, m_Target, m_Up);
+}
+
 void Renderer3D::Flush(ImDrawList* drawList, const glm::vec2& viewport) {
     if (drawList) {
         for (const ProjectedTriangle& triangle : ProjectTriangles(viewport)) {
