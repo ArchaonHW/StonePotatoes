@@ -218,6 +218,17 @@ bool RunSmoke() {
     auto* input = runtime.GetWorld().GetResourceManager().Get<GameInput>();
     auto* progress = runtime.GetWorld().GetResourceManager().Get<GameProgress>();
     if (!input || !progress) return false;
+    auto* playerBody = runtime.GetWorld().GetComponent<RigidBody2D>(sceneView->player);
+    auto* playerTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
+    if (playerBody && playerTransform) {
+        playerTransform->position = {8.0f, 3.0f};
+        runtime.Update(0.1f);
+    }
+    const bool missingCrystalsRejected = !progress->won;
+    if (playerBody && playerTransform) {
+        playerTransform->position = {-8.0f, 0.0f};
+        playerBody->velocity = {};
+    }
     input->x = 1.0f;
     for (int leg = 0; leg < kPickupCount; ++leg) {
         for (int frame = 0; frame < 10; ++frame) runtime.Update(0.1f);
@@ -225,8 +236,13 @@ bool RunSmoke() {
     const auto* player = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
     const bool gateBlocksExit = progress->collected == kPickupCount && player &&
         player->position.x >= 5.2f && player->position.x <= 5.5f && !progress->won;
-    auto* playerBody = runtime.GetWorld().GetComponent<RigidBody2D>(sceneView->player);
-    auto* playerTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
+    if (playerBody && playerTransform) {
+        playerBody->velocity = {};
+        playerTransform->position = {8.0f, 3.0f};
+    }
+    input->x = 0.0f;
+    runtime.Update(0.1f);
+    const bool closedGateRejected = !progress->won;
     auto* crateTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->crate);
     if (playerBody && playerTransform) {
         playerBody->velocity = {};
@@ -270,13 +286,15 @@ bool RunSmoke() {
         std::fabs(crateTransform->position.y - 3.0f) < 0.001f;
     const bool mechanismReset = !sceneView->IsSwitchActivated() &&
         gateTransform && std::fabs(gateTransform->position.y) < 0.001f;
-    if (!gateBlocksExit || !boundaryHeld || !crateMoved || !switchOpenedGate ||
+    if (!missingCrystalsRejected || !gateBlocksExit || !closedGateRejected ||
+        !boundaryHeld || !crateMoved || !switchOpenedGate ||
         !exitWins || !restartClearsWin ||
         !crateReset || !mechanismReset ||
         !restartWorked || !sceneView->exited) {
         std::fprintf(stderr,
-            "game slice smoke failed: gate_blocks=%d boundary=%d crate=%d switch_gate=%d exit_wins=%d restart_clears_win=%d crate_reset=%d mechanism_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
-            gateBlocksExit, boundaryHeld, crateMoved, switchOpenedGate,
+            "game slice smoke failed: missing_crystals_rejected=%d gate_blocks=%d closed_gate_rejected=%d boundary=%d crate=%d switch_gate=%d exit_wins=%d restart_clears_win=%d crate_reset=%d mechanism_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
+            missingCrystalsRejected, gateBlocksExit, closedGateRejected,
+            boundaryHeld, crateMoved, switchOpenedGate,
             exitWins, restartClearsWin,
             crateReset, mechanismReset, restartWorked,
             sceneView->exited, progress->collected,
