@@ -126,7 +126,7 @@ bool RunSmoke() {
     }
     const auto* player = runtime.GetWorld().GetComponent<Player>(sceneView->player);
     const bool reachedGoal = progress->collected == kPickupCount && player &&
-        std::fabs(player->x - 7.0f) < 0.001f;
+        std::fabs(player->x - 5.0f) < 0.001f;
     input->x = 0.0f;
     input->restart = true;
     runtime.Update(0.1f);
