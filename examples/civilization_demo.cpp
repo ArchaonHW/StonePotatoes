@@ -37,6 +37,7 @@ constexpr std::uint32_t kSeed = 0x5eed142U;
 constexpr int kTermMonths = 4;
 constexpr int kGameMonths = 12;
 constexpr float kSupplyPerTroopPerMonth = 0.1f;
+constexpr float kSouthbankRiverDamageReduction = 0.15f;
 constexpr int kSaveFormatVersion = 3;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
@@ -141,6 +142,7 @@ struct CivilizationGame {
     BattleStance battleStance = BattleStance::Balanced;
     BattleStance southBattleStance = BattleStance::Balanced;
     std::string southBattleStanceReason = "no engagement yet";
+    float southEffectiveTerrainReduction = kSouthbankRiverDamageReduction;
     float northCombatReadiness = 1.0f;
     float southCombatReadiness = 1.0f;
     float northBattleSupplyUpkeep = 0.0f;
@@ -246,6 +248,8 @@ struct CivilizationGame {
         engagement.defenderDamagePerUnit = 0.10f;
         engagement.attackerDurability = 4.0f;
         engagement.defenderDurability = 4.0f;
+        engagement.defenderTerrainDamageReduction =
+            kSouthbankRiverDamageReduction;
         const float attackerSupplyDemand = engagement.attackerUnits *
             kSupplyPerTroopPerMonth;
         const float defenderSupplyDemand = engagement.defenderUnits *
@@ -290,9 +294,12 @@ struct CivilizationGame {
             break;
         case BattleStance::Defensive:
             engagement.defenderDamagePerUnit *= 0.75f;
-            engagement.defenderTerrainDamageReduction = 0.25f;
+            engagement.defenderTerrainDamageReduction = std::min(
+                1.0f, engagement.defenderTerrainDamageReduction + 0.25f);
             break;
         }
+        southEffectiveTerrainReduction =
+            engagement.defenderTerrainDamageReduction;
         const auto volley = Civ::Military::ResolveEngagement(engagement);
         openingBattle.attackerLosses += volley.attackerLosses;
         openingBattle.defenderLosses += volley.defenderLosses;
@@ -319,7 +326,11 @@ struct CivilizationGame {
               << northCombatReadiness << '/'
               << southCombatReadiness << "; battle rations "
               << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
-              << " queued for the next monthly Advance.";
+              << " queued for the next monthly Advance. Northland cover "
+              << engagement.attackerTerrainDamageReduction * 100.0f
+              << "%; Southbank river terrain reduction "
+              << kSouthbankRiverDamageReduction * 100.0f << "% (effective "
+              << engagement.defenderTerrainDamageReduction * 100.0f << "%).";
         events.push_back(event.str());
         if (openingBattle.survivingAttackers <= 0.0f ||
             openingBattle.survivingDefenders <= 0.0f) {
@@ -775,7 +786,8 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.battleResolved << ':' << game.battleOngoing << ':'
           << static_cast<int>(game.battleStance) << ':'
           << static_cast<int>(game.southBattleStance) << ':'
-          << game.southBattleStanceReason;
+          << game.southBattleStanceReason << ':'
+          << game.southEffectiveTerrainReduction;
     if (game.battleResolved) {
         final << ':' << game.openingBattle.attackerLosses << ':'
               << game.openingBattle.defenderLosses << ':'
@@ -1061,6 +1073,9 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     const auto peacePactStatus = PeacePactSummary(game);
     ImGui::TextWrapped("%s", peacePactStatus.c_str());
     if (game.battleResolved) {
+        ImGui::TextWrapped("Battlefield: Southbank river crossing; terrain reduction %.0f%%, effective defender protection %.0f%% this round.",
+            kSouthbankRiverDamageReduction * 100.0f,
+            game.southEffectiveTerrainReduction * 100.0f);
         if (game.atWar) {
             ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
                                "War declared against Southbank.");

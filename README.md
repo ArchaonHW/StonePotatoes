@@ -471,7 +471,10 @@ save format v3 does not change. Each volley queues one-time casualty events
 that are deducted from military logistics stocks on the next Advance alongside
 recruitment and attrition. Replaying the seed and command log rebuilds the same
 battle state; unit classes, reinforcements, tactical movement, and multiple
-fronts are not modeled. The panel shows current military supply reserves. Each
+fronts are not modeled. Battles take place at the Southbank river crossing,
+which grants defenders 15% terrain damage reduction; a defensive stance stacks
+25 percentage points, shown separately from the base terrain effect. The panel
+shows current military supply reserves. Each
 battle volley costs one monthly ration per surviving battlefield troop, queued
 for the next Advance; the reserve-to-demand ratio scales combat morale from
 50% to 100%, with full effectiveness when at least one monthly ration is in
