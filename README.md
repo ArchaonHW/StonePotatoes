@@ -467,19 +467,22 @@ whether the engagement continues. Southbank chooses its stance deterministically
 defensive below 75% supply readiness or when outnumbered by more than 25%,
 aggressive with full readiness and at least a 15% force advantage, balanced
 otherwise. The battle log shows the choice and reason; replay recomputes it, so
-save format v3 does not change. Each volley queues one-time casualty events
+save format stores player stances and battlefield selection while deriving the
+opponent stance on replay. Each volley queues one-time casualty events
 that are deducted from military logistics stocks on the next Advance alongside
 recruitment and attrition. Replaying the seed and command log rebuilds the same
 battle state; unit classes, reinforcements, tactical movement, and multiple
-fronts are not modeled. Battles take place at the Southbank river crossing,
-which grants defenders 15% terrain damage reduction; a defensive stance stacks
-25 percentage points, shown separately from the base terrain effect. The panel
+fronts are not modeled. Before declaring war, choose the Southbank river
+crossing (15% defender protection), open plains (neutral), or Northland
+highlands (15% attacker protection). A defensive stance adds 25 percentage
+points of protection to its side; the panel shows each side's base and effective
+terrain protection. The panel
 shows current military supply reserves. Each
 battle volley costs one monthly ration per surviving battlefield troop, queued
 for the next Advance; the reserve-to-demand ratio scales combat morale from
 50% to 100%, with full effectiveness when at least one monthly ration is in
 reserve.
-Save format v3 records battle stances; v1 and v2 action logs remain loadable.
+Save format v4 records battlefield selection; v1/v2/v3 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can
