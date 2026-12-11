@@ -38,6 +38,8 @@ struct Crystal {
     bool collected = false;
 };
 
+struct Crate {};
+
 struct GameInput {
     float x = 0.0f;
     float y = 0.0f;
@@ -54,6 +56,7 @@ public:
     void OnEnter(World& world) override {
         world.RegisterComponent<Player>("GameSlicePlayer");
         world.RegisterComponent<Crystal>("GameSliceCrystal");
+        world.RegisterComponent<Crate>("GameSliceCrate");
         world.GetResourceManager().Insert<GameInput>();
         world.GetResourceManager().Insert<GameProgress>();
 
@@ -66,6 +69,11 @@ public:
         AddWall(world, {{10.0f, 0.0f}}, {{0.5f, 9.0f}});
         AddWall(world, {{0.0f, -8.5f}}, {{10.0f, 0.5f}});
         AddWall(world, {{0.0f, 8.5f}}, {{10.0f, 0.5f}});
+        crate = world.CreateEntity();
+        world.AddComponent(crate, Crate{});
+        world.AddComponent(crate, Transform2D{{0.0f, 3.0f}});
+        world.AddComponent(crate, RigidBody2D{});
+        world.AddComponent(crate, BoxCollider2D{{0.55f, 0.55f}});
         constexpr float crystalPositions[kPickupCount][2] = {
             {-5.0f, 0.0f}, {0.0f, 0.0f}, {5.0f, 0.0f}};
         for (const auto& position : crystalPositions) {
@@ -88,6 +96,10 @@ public:
         if (restartRequested) {
             transform->position = {-8.0f, 0.0f};
             body->velocity = {};
+            if (auto* crateTransform = world.GetComponent<Transform2D>(crate))
+                crateTransform->position = {0.0f, 3.0f};
+            if (auto* crateBody = world.GetComponent<RigidBody2D>(crate))
+                crateBody->velocity = {};
             progress->collected = 0;
             world.ForEach<Crystal>([](Entity, Crystal& crystal) {
                 crystal.collected = false;
@@ -115,6 +127,7 @@ public:
 
     bool exited = false;
     Entity player;
+    Entity crate;
 
     void OnExit(World&) override { exited = true; }
 
@@ -154,6 +167,19 @@ bool RunSmoke() {
     const bool boundaryHeld = player && player->position.x <= 9.56f &&
         player->position.x >= 9.0f;
     input->x = 0.0f;
+
+    auto* playerBody = runtime.GetWorld().GetComponent<RigidBody2D>(sceneView->player);
+    auto* playerTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->player);
+    auto* crateTransform = runtime.GetWorld().GetComponent<Transform2D>(sceneView->crate);
+    if (playerBody && playerTransform) {
+        playerBody->velocity = {};
+        playerTransform->position = {-2.0f, 3.0f};
+    }
+    input->x = 1.0f;
+    for (int frame = 0; frame < 20; ++frame) runtime.Update(0.1f);
+    const bool crateMoved = crateTransform && crateTransform->position.x > 0.5f;
+
+    input->x = 0.0f;
     input->restart = true;
     runtime.Update(0.1f);
     int availableCrystals = 0;
@@ -164,10 +190,15 @@ bool RunSmoke() {
         availableCrystals == kPickupCount && player &&
         std::fabs(player->position.x + 8.0f) < 0.001f;
     runtime.Stop();
-    if (!reachedGoal || !boundaryHeld || !restartWorked || !sceneView->exited) {
+    const bool crateReset = crateTransform &&
+        std::fabs(crateTransform->position.x) < 0.001f &&
+        std::fabs(crateTransform->position.y - 3.0f) < 0.001f;
+    if (!reachedGoal || !boundaryHeld || !crateMoved || !crateReset ||
+        !restartWorked || !sceneView->exited) {
         std::fprintf(stderr,
-            "game slice smoke failed: goal=%d boundary=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
-            reachedGoal, boundaryHeld, restartWorked, sceneView->exited, progress->collected,
+            "game slice smoke failed: goal=%d boundary=%d crate=%d crate_reset=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
+            reachedGoal, boundaryHeld, crateMoved, crateReset, restartWorked,
+            sceneView->exited, progress->collected,
             progress->total, availableCrystals,
             player ? player->position.x : 0.0f);
         return false;
@@ -232,6 +263,12 @@ int main(int argc, char** argv) {
             if (!crystal.collected)
                 renderer.DrawPoint(crystal.x, crystal.y, 1.8f,
                                    {1.0f, 0.75f, 0.15f});
+        });
+        runtime.GetWorld().ForEach<Crate>([&](Entity entity, Crate&) {
+            const auto* transform = runtime.GetWorld().GetComponent<Transform2D>(entity);
+            if (transform)
+                renderer.DrawPoint(transform->position.x, transform->position.y,
+                                   2.6f, {0.85f, 0.35f, 0.95f});
         });
 
         const auto* progress =

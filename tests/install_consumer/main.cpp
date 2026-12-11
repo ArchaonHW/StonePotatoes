@@ -79,6 +79,8 @@ struct ConsumerCrystal {
     bool collected = false;
 };
 
+struct ConsumerCrate {};
+
 struct ConsumerGameInput {
     float x = 0.0f;
 };
@@ -95,6 +97,7 @@ public:
     void OnEnter(World& world) override {
         world.RegisterComponent<ConsumerPlayer>("ConsumerPlayer");
         world.RegisterComponent<ConsumerCrystal>("ConsumerCrystal");
+        world.RegisterComponent<ConsumerCrate>("ConsumerCrate");
         world.GetResourceManager().Insert<ConsumerGameInput>();
         world.GetResourceManager().Insert<ConsumerGameProgress>();
         player = world.CreateEntity();
@@ -104,6 +107,13 @@ public:
         world.AddComponent(player, StonePotatoes::Physics::BoxCollider2D{{0.45f, 0.45f}});
         AddWall(world, {{-10.0f, 0.0f}}, {{0.5f, 9.0f}});
         AddWall(world, {{10.0f, 0.0f}}, {{0.5f, 9.0f}});
+        crate = world.CreateEntity();
+        world.AddComponent(crate, ConsumerCrate{});
+        world.AddComponent(crate,
+            StonePotatoes::Physics::Transform2D{{0.0f, 3.0f}});
+        world.AddComponent(crate, StonePotatoes::Physics::RigidBody2D{});
+        world.AddComponent(crate,
+            StonePotatoes::Physics::BoxCollider2D{{0.55f, 0.55f}});
         constexpr float crystalPositions[] = {-5.0f, 0.0f, 5.0f};
         for (const float x : crystalPositions) {
             const Entity crystal = world.CreateEntity();
@@ -136,6 +146,7 @@ public:
     void OnExit(World&) override { exited = true; }
 
     Entity player;
+    Entity crate;
     bool entered = false;
     bool exited = false;
 
@@ -250,6 +261,20 @@ int main(int argc, char** argv) {
         for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
         if (player->position.x > 9.56f || player->position.x < 9.0f)
             return 55;
+        auto* playerBody = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::RigidBody2D>(sceneView->player);
+        auto* playerTransform = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::Transform2D>(sceneView->player);
+        const auto* crateBefore = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::Transform2D>(sceneView->crate);
+        if (!playerBody || !playerTransform || !crateBefore) return 56;
+        playerBody->velocity = {};
+        playerTransform->position = {-2.0f, 3.0f};
+        input->x = 1.0f;
+        for (int frame = 0; frame < 20; ++frame) runtime.Update(0.1f);
+        const auto* crateAfter = runtime.GetWorld().GetComponent<
+            StonePotatoes::Physics::Transform2D>(sceneView->crate);
+        if (!crateAfter || crateAfter->position.x <= 0.5f) return 57;
         runtime.Stop();
         if (!sceneView->exited) return 54;
     }
