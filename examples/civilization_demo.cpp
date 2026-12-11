@@ -39,6 +39,9 @@ constexpr int kGameMonths = 12;
 constexpr float kSupplyPerTroopPerMonth = 0.1f;
 constexpr float kSouthbankRiverDamageReduction = 0.15f;
 constexpr float kNorthlandHighlandsDamageReduction = 0.15f;
+constexpr std::uint32_t kInfantryGroupId = 1;
+constexpr std::uint32_t kScoutGroupId = 2;
+constexpr std::uint32_t kArcherGroupId = 3;
 constexpr int kSaveFormatVersion = 4;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
@@ -185,6 +188,72 @@ BattleStanceDecision ChooseSouthbankStance(float northForce,
     return {BattleStance::Balanced, "no decisive force or readiness edge"};
 }
 
+std::vector<Civ::Military::BattleUnitGroup> BuildNorthlandBattleGroups(
+    float troops) {
+    return {{kInfantryGroupId, troops * 0.75f, 0.12f, 4.0f, 1.0f},
+            {kScoutGroupId, troops * 0.25f, 0.09f, 2.5f, 3.0f}};
+}
+
+std::vector<Civ::Military::BattleUnitGroup> BuildSouthbankBattleGroups(
+    float troops) {
+    return {{kInfantryGroupId, troops * 0.80f, 0.10f, 4.0f, 1.0f},
+            {kArcherGroupId, troops * 0.20f, 0.13f, 2.2f, 2.0f}};
+}
+
+float BattleGroupUnits(
+    const std::vector<Civ::Military::BattleUnitGroup>& groups) {
+    float total = 0.0f;
+    for (const auto& group : groups) total += group.units;
+    return total;
+}
+
+const char* BattleUnitName(std::uint32_t stableId) {
+    if (stableId == kInfantryGroupId) return "Infantry";
+    if (stableId == kScoutGroupId) return "Scouts";
+    if (stableId == kArcherGroupId) return "Archers";
+    return "Other";
+}
+
+std::string BattleGroupSummary(
+    const std::vector<Civ::Military::BattleUnitGroup>& groups) {
+    std::ostringstream summary;
+    summary << std::fixed << std::setprecision(1);
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        if (i != 0) summary << ", ";
+        summary << BattleUnitName(groups[i].stableId) << ' '
+                << groups[i].units;
+    }
+    return summary.str();
+}
+
+std::string BattleGroupStateSignature(
+    const std::vector<Civ::Military::BattleUnitGroup>& groups) {
+    std::ostringstream signature;
+    signature.precision(9);
+    for (const auto& group : groups) {
+        signature << group.stableId << '=' << group.units << ';';
+    }
+    return signature.str();
+}
+
+void ApplyBattleModifiers(
+    std::vector<Civ::Military::BattleUnitGroup>& groups,
+    float readiness, BattleStance stance, float terrainReduction) {
+    float attackScale = readiness;
+    float durabilityScale = 1.0f;
+    if (stance == BattleStance::Aggressive) {
+        attackScale *= 1.25f;
+        durabilityScale = 0.8f;
+    } else if (stance == BattleStance::Defensive) {
+        attackScale *= 0.75f;
+    }
+    const float terrainScale = 1.0f / std::max(0.01f, 1.0f - terrainReduction);
+    for (auto& group : groups) {
+        group.attackPerUnit *= attackScale;
+        group.defense *= durabilityScale * terrainScale;
+    }
+}
+
 struct RegionMonthlyProjection {
     float population = 0.0f;
     float grain = 0.0f;
@@ -240,6 +309,8 @@ struct CivilizationGame {
     float northBattleSupplyUpkeep = 0.0f;
     float southBattleSupplyUpkeep = 0.0f;
     Civ::Military::BattleResult openingBattle;
+    std::vector<Civ::Military::BattleUnitGroup> northBattleGroups;
+    std::vector<Civ::Military::BattleUnitGroup> southBattleGroups;
     std::vector<std::string> history;
     std::vector<std::string> events;
     std::vector<DemoCommand> commands;
@@ -336,12 +407,8 @@ struct CivilizationGame {
         battleRoundMonth = battleMonth;
         battleWeather = WeatherForMonth(battleRoundMonth);
         Civ::Military::EngagementConfig engagement;
-        engagement.attackerUnits = openingBattle.survivingAttackers;
-        engagement.defenderUnits = openingBattle.survivingDefenders;
-        engagement.attackerDamagePerUnit = 0.12f;
-        engagement.defenderDamagePerUnit = 0.10f;
-        engagement.attackerDurability = 4.0f;
-        engagement.defenderDurability = 4.0f;
+        engagement.attackerUnits = BattleGroupUnits(northBattleGroups);
+        engagement.defenderUnits = BattleGroupUnits(southBattleGroups);
         engagement.attackerTerrainDamageReduction = TerrainDamageReduction(
             battleTerrain, true, battleWeather);
         engagement.defenderTerrainDamageReduction = TerrainDamageReduction(
@@ -376,11 +443,8 @@ struct CivilizationGame {
         case BattleStance::Balanced:
             break;
         case BattleStance::Aggressive:
-            engagement.attackerDamagePerUnit *= 1.25f;
-            engagement.attackerDurability *= 0.8f;
             break;
         case BattleStance::Defensive:
-            engagement.attackerDamagePerUnit *= 0.75f;
             engagement.attackerTerrainDamageReduction = std::min(
                 1.0f, engagement.attackerTerrainDamageReduction + 0.25f);
             break;
@@ -389,11 +453,8 @@ struct CivilizationGame {
         case BattleStance::Balanced:
             break;
         case BattleStance::Aggressive:
-            engagement.defenderDamagePerUnit *= 1.25f;
-            engagement.defenderDurability *= 0.8f;
             break;
         case BattleStance::Defensive:
-            engagement.defenderDamagePerUnit *= 0.75f;
             engagement.defenderTerrainDamageReduction = std::min(
                 1.0f, engagement.defenderTerrainDamageReduction + 0.25f);
             break;
@@ -402,7 +463,34 @@ struct CivilizationGame {
             engagement.attackerTerrainDamageReduction;
         southEffectiveTerrainReduction =
             engagement.defenderTerrainDamageReduction;
-        const auto volley = Civ::Military::ResolveEngagement(engagement);
+        const auto northGroupsBefore = northBattleGroups;
+        const auto southGroupsBefore = southBattleGroups;
+        auto adjustedAttackers = northBattleGroups;
+        auto adjustedDefenders = southBattleGroups;
+        ApplyBattleModifiers(adjustedAttackers, northCombatReadiness,
+            battleStance, engagement.attackerTerrainDamageReduction);
+        ApplyBattleModifiers(adjustedDefenders, southCombatReadiness,
+            southBattleStance, engagement.defenderTerrainDamageReduction);
+        Civ::Military::InitiativeBattleConfig initiativeConfig;
+        initiativeConfig.attackers = std::move(adjustedAttackers);
+        initiativeConfig.defenders = std::move(adjustedDefenders);
+        const auto initiativeResult = Civ::Military::ResolveInitiativeBattle(
+            initiativeConfig, 1);
+        for (std::size_t i = 0; i < northBattleGroups.size(); ++i) {
+            northBattleGroups[i].units =
+                initiativeResult.survivingAttackers[i].units;
+        }
+        for (std::size_t i = 0; i < southBattleGroups.size(); ++i) {
+            southBattleGroups[i].units =
+                initiativeResult.survivingDefenders[i].units;
+        }
+        Civ::Military::EngagementResult volley;
+        volley.survivingAttackers = BattleGroupUnits(northBattleGroups);
+        volley.survivingDefenders = BattleGroupUnits(southBattleGroups);
+        volley.attackerLosses = engagement.attackerUnits -
+                                volley.survivingAttackers;
+        volley.defenderLosses = engagement.defenderUnits -
+                                volley.survivingDefenders;
         openingBattle.attackerLosses += volley.attackerLosses;
         openingBattle.defenderLosses += volley.defenderLosses;
         openingBattle.survivingAttackers = volley.survivingAttackers;
@@ -441,7 +529,17 @@ struct CivilizationGame {
               << BaseTerrainDamageReduction(battleTerrain, false) * 100.0f
               << "% base / "
               << engagement.defenderTerrainDamageReduction * 100.0f
-              << "% effective.";
+              << "% effective; unit losses Northland ["
+              << BattleUnitName(northGroupsBefore[0].stableId) << ' '
+              << northGroupsBefore[0].units - northBattleGroups[0].units
+              << ", " << BattleUnitName(northGroupsBefore[1].stableId) << ' '
+              << northGroupsBefore[1].units - northBattleGroups[1].units
+              << "]; Southbank ["
+              << BattleUnitName(southGroupsBefore[0].stableId) << ' '
+              << southGroupsBefore[0].units - southBattleGroups[0].units
+              << ", " << BattleUnitName(southGroupsBefore[1].stableId) << ' '
+              << southGroupsBefore[1].units - southBattleGroups[1].units
+              << "].";
         events.push_back(event.str());
         if (openingBattle.survivingAttackers <= 0.0f ||
             openingBattle.survivingDefenders <= 0.0f) {
@@ -455,8 +553,10 @@ struct CivilizationGame {
 
     void StartBattle() {
         openingBattle = {};
-        openingBattle.survivingAttackers = Troops(0);
-        openingBattle.survivingDefenders = Troops(1);
+        northBattleGroups = BuildNorthlandBattleGroups(Troops(0));
+        southBattleGroups = BuildSouthbankBattleGroups(Troops(1));
+        openingBattle.survivingAttackers = BattleGroupUnits(northBattleGroups);
+        openingBattle.survivingDefenders = BattleGroupUnits(southBattleGroups);
         battleResolved = true;
         battleOngoing = openingBattle.survivingAttackers > 0.0f &&
                         openingBattle.survivingDefenders > 0.0f;
@@ -564,7 +664,10 @@ std::string BattleReportSummary(const CivilizationGame& game) {
             << " troops; Southbank lost " << game.openingBattle.defenderLosses
             << "; " << game.openingBattle.roundsCompleted << " rounds, survivors "
             << game.openingBattle.survivingAttackers << '/'
-            << game.openingBattle.survivingDefenders << '.';
+            << game.openingBattle.survivingDefenders << ". Unit groups — Northland ["
+            << BattleGroupSummary(game.northBattleGroups)
+            << "], Southbank ["
+            << BattleGroupSummary(game.southBattleGroups) << "].";
     return summary.str();
 }
 
@@ -943,7 +1046,9 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << static_cast<int>(game.southBattleStance) << ':'
           << game.southBattleStanceReason << ':'
           << game.northEffectiveTerrainReduction << ':'
-          << game.southEffectiveTerrainReduction;
+          << game.southEffectiveTerrainReduction << ':'
+          << BattleGroupStateSignature(game.northBattleGroups) << ':'
+          << BattleGroupStateSignature(game.southBattleGroups);
     if (game.battleResolved) {
         final << ':' << game.openingBattle.attackerLosses << ':'
               << game.openingBattle.defenderLosses << ':'
@@ -1241,6 +1346,9 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         ImGui::Text("Last volley battle rations queued: %.1f / %.1f (weather x%.1f)",
             game.northBattleSupplyUpkeep, game.southBattleSupplyUpkeep,
             WeatherSupplyFactor(game.battleWeather));
+        ImGui::TextWrapped("Unit groups — Northland: %s; Southbank: %s",
+            BattleGroupSummary(game.northBattleGroups).c_str(),
+            BattleGroupSummary(game.southBattleGroups).c_str());
         if (game.atWar) {
             ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
                                "War declared against Southbank.");
