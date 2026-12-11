@@ -491,7 +491,10 @@ decision gives low readiness and a major force disadvantage priority, then
 chooses defense when terrain/weather protection differs by at least 20 points;
 the report records the deciding reason.
 Battle rounds use the initiative-group resolver: Northland fields infantry and
-fast scouts, while Southbank fields infantry and higher-damage archers. Before
+fast scouts, while Southbank adapts its infantry/archer ratio to Northland's
+choice: Balanced uses 80/20, Archer Screen uses 65/35 against Vanguard, and
+Infantry Line uses 90/10 against Infantry Line. The AI records its response and
+reason. Before
 war, choose Balanced (75% infantry), Vanguard (55% infantry), or Infantry Line
 (90% infantry). Initiative sets action order; weaker groups are targeted first.
 Group losses persist between monthly advances and are reflected in the army
