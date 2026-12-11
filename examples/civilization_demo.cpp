@@ -63,6 +63,12 @@ enum class BattleTerrain {
     NorthlandHighlands,
 };
 
+enum class BattleWeather {
+    Clear,
+    Rain,
+    Snow,
+};
+
 enum class CommandType {
     Advance,
     SignPeacePact,
@@ -104,16 +110,56 @@ float BaseTerrainDamageReduction(BattleTerrain terrain, bool attacker) {
     return 0.0f;
 }
 
+const char* BattleWeatherName(BattleWeather weather) {
+    switch (weather) {
+    case BattleWeather::Clear: return "Clear";
+    case BattleWeather::Rain: return "Rain";
+    case BattleWeather::Snow: return "Snow";
+    }
+    return "Clear";
+}
+
+BattleWeather WeatherForMonth(int month) {
+    constexpr BattleWeather forecast[] = {
+        BattleWeather::Clear, BattleWeather::Rain,
+        BattleWeather::Rain, BattleWeather::Snow};
+    const int forecastIndex = ((month % 4) + 4) % 4;
+    return forecast[forecastIndex];
+}
+
+float TerrainDamageReduction(BattleTerrain terrain, bool attacker,
+                             BattleWeather weather) {
+    float reduction = BaseTerrainDamageReduction(terrain, attacker);
+    if (weather == BattleWeather::Rain &&
+        terrain == BattleTerrain::SouthbankRiverCrossing && !attacker) {
+        reduction += 0.10f;
+    }
+    if (weather == BattleWeather::Snow &&
+        terrain == BattleTerrain::NorthlandHighlands && attacker) {
+        reduction += 0.10f;
+    }
+    return std::clamp(reduction, 0.0f, 1.0f);
+}
+
+float WeatherReadinessFactor(BattleWeather weather) {
+    switch (weather) {
+    case BattleWeather::Clear: return 1.0f;
+    case BattleWeather::Rain: return 0.9f;
+    case BattleWeather::Snow: return 0.8f;
+    }
+    return 1.0f;
+}
+
 struct BattleStanceDecision {
     BattleStance stance = BattleStance::Balanced;
-    const char* reason = "no decisive force or supply edge";
+    const char* reason = "no decisive force or readiness edge";
 };
 
 BattleStanceDecision ChooseSouthbankStance(float northForce,
                                             float southForce,
                                             float supplyReadiness) {
     if (supplyReadiness < 0.75f) {
-        return {BattleStance::Defensive, "low supply reserve"};
+        return {BattleStance::Defensive, "low combat readiness"};
     }
     if (southForce < northForce * 0.8f) {
         return {BattleStance::Defensive, "outnumbered"};
@@ -121,7 +167,7 @@ BattleStanceDecision ChooseSouthbankStance(float northForce,
     if (supplyReadiness >= 1.0f && southForce > northForce * 1.15f) {
         return {BattleStance::Aggressive, "force advantage and full supplies"};
     }
-    return {BattleStance::Balanced, "no decisive force or supply edge"};
+    return {BattleStance::Balanced, "no decisive force or readiness edge"};
 }
 
 struct RegionMonthlyProjection {
@@ -166,6 +212,8 @@ struct CivilizationGame {
     bool battleResolved = false;
     bool battleOngoing = false;
     BattleTerrain battleTerrain = BattleTerrain::SouthbankRiverCrossing;
+    BattleWeather battleWeather = BattleWeather::Clear;
+    int battleRoundMonth = 0;
     BattleStance battleStance = BattleStance::Balanced;
     BattleStance southBattleStance = BattleStance::Balanced;
     std::string southBattleStanceReason = "no engagement yet";
@@ -268,8 +316,10 @@ struct CivilizationGame {
         return culture.Stock(Civ::Culture::CultureTraitStockName(region, 0));
     }
 
-    void ResolveBattleRound() {
+    void ResolveBattleRound(int battleMonth) {
         if (!battleOngoing) return;
+        battleRoundMonth = battleMonth;
+        battleWeather = WeatherForMonth(battleRoundMonth);
         Civ::Military::EngagementConfig engagement;
         engagement.attackerUnits = openingBattle.survivingAttackers;
         engagement.defenderUnits = openingBattle.survivingDefenders;
@@ -277,10 +327,10 @@ struct CivilizationGame {
         engagement.defenderDamagePerUnit = 0.10f;
         engagement.attackerDurability = 4.0f;
         engagement.defenderDurability = 4.0f;
-        engagement.attackerTerrainDamageReduction =
-            BaseTerrainDamageReduction(battleTerrain, true);
-        engagement.defenderTerrainDamageReduction =
-            BaseTerrainDamageReduction(battleTerrain, false);
+        engagement.attackerTerrainDamageReduction = TerrainDamageReduction(
+            battleTerrain, true, battleWeather);
+        engagement.defenderTerrainDamageReduction = TerrainDamageReduction(
+            battleTerrain, false, battleWeather);
         const float attackerSupplyDemand = engagement.attackerUnits *
             kSupplyPerTroopPerMonth;
         const float defenderSupplyDemand = engagement.defenderUnits *
@@ -289,12 +339,12 @@ struct CivilizationGame {
             Civ::Military::MilitarySupplyStockName());
         const float defenderReserve = southArmy.Stock(
             Civ::Military::MilitarySupplyStockName());
-        northCombatReadiness = attackerSupplyDemand > 0.0f
+        northCombatReadiness = (attackerSupplyDemand > 0.0f
             ? std::clamp(attackerReserve / attackerSupplyDemand, 0.5f, 1.0f)
-            : 1.0f;
-        southCombatReadiness = defenderSupplyDemand > 0.0f
+            : 1.0f) * WeatherReadinessFactor(battleWeather);
+        southCombatReadiness = (defenderSupplyDemand > 0.0f
             ? std::clamp(defenderReserve / defenderSupplyDemand, 0.5f, 1.0f)
-            : 1.0f;
+            : 1.0f) * WeatherReadinessFactor(battleWeather);
         northBattleSupplyUpkeep = attackerSupplyDemand;
         southBattleSupplyUpkeep = defenderSupplyDemand;
         const auto southDecision = ChooseSouthbankStance(
@@ -354,7 +404,9 @@ struct CivilizationGame {
               << ": Northland lost " << std::fixed << std::setprecision(1)
               << volley.attackerLosses << " troops; Southbank lost "
               << volley.defenderLosses
-              << ". Stance " << BattleStanceName(battleStance)
+              << ". Month " << battleRoundMonth << " weather "
+              << BattleWeatherName(battleWeather) << "; stance "
+              << BattleStanceName(battleStance)
               << "; Southbank AI " << BattleStanceName(southBattleStance)
               << " (" << southBattleStanceReason << "); readiness "
               << northCombatReadiness << '/'
@@ -389,7 +441,7 @@ struct CivilizationGame {
         battleResolved = true;
         battleOngoing = openingBattle.survivingAttackers > 0.0f &&
                         openingBattle.survivingDefenders > 0.0f;
-        if (battleOngoing) ResolveBattleRound();
+        if (battleOngoing) ResolveBattleRound(month);
         else {
             atWar = false;
             events.push_back("No engagement: one side has no troops available.");
@@ -426,7 +478,7 @@ struct CivilizationGame {
         diplomacy.Step();
         northArmy.Step();
         southArmy.Step();
-        ResolveBattleRound();
+        ResolveBattleRound(month + 1);
 
         politics.term = Civ::Politics::AdvanceElectionTerm(politics.term, 1);
         if (politics.term.electionDue) {
@@ -866,6 +918,8 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.battleResolved << ':' << game.battleOngoing << ':'
           << static_cast<int>(game.battleTerrain) << ':'
           << static_cast<int>(game.nextBattleTerrain) << ':'
+          << static_cast<int>(game.battleWeather) << ':'
+          << game.battleRoundMonth << ':'
           << static_cast<int>(game.battleStance) << ':'
           << static_cast<int>(game.southBattleStance) << ':'
           << game.southBattleStanceReason << ':'
@@ -1155,9 +1209,12 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.treaties.ActiveTreaties().size());
     const auto peacePactStatus = PeacePactSummary(game);
     ImGui::TextWrapped("%s", peacePactStatus.c_str());
+    ImGui::Text("Next Advance weather forecast: %s",
+        BattleWeatherName(WeatherForMonth(game.month + 1)));
     if (game.battleResolved) {
-        ImGui::TextWrapped("Current battlefield: %s; Northland protection %.0f%% base / %.0f%% effective, Southbank %.0f%% base / %.0f%% effective.",
+        ImGui::TextWrapped("Current battlefield: %s, month %d, %s; Northland protection %.0f%% base / %.0f%% effective, Southbank %.0f%% base / %.0f%% effective.",
             BattleTerrainName(game.battleTerrain),
+            game.battleRoundMonth, BattleWeatherName(game.battleWeather),
             BaseTerrainDamageReduction(game.battleTerrain, true) * 100.0f,
             game.northEffectiveTerrainReduction * 100.0f,
             BaseTerrainDamageReduction(game.battleTerrain, false) * 100.0f,
@@ -1210,6 +1267,7 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
             static_cast<BattleTerrain>(selectedTerrain)}, true);
     }
     ImGui::TextWrapped("River crossing favors Southbank (+15%% defense); highlands favor Northland (+15%%); plains are neutral.");
+    ImGui::TextWrapped("Rain increases river protection by 10 percentage points and reduces readiness by 10%%; snow boosts highland protection by 10 points and reduces readiness by 20%%.");
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished) {
