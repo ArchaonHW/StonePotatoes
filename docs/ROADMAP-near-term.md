@@ -25,9 +25,10 @@
 | 文明 demo 戰鬥姿態（Issue #166） | `examples/civilization_demo.cpp` | 平衡／進攻／防守姿態改變宣戰及每月交戰；月度預覽採用選定姿態；存檔 v3 記錄姿態並保留 v1/v2 讀取相容 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 對手戰術決策（Issue #168） | `examples/civilization_demo.cpp` | Southbank 依相對兵力與戰備度確定性選擇防守／平衡／進攻，套用對應傷害修正並記錄決策原因；天候納入後仍由狀態重算，不變更存檔格式 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 河岸地形減傷（Issue #170） | `examples/civilization_demo.cpp` | 戰鬥固定發生於 Southbank 河口，防守方獲 15% 地形減傷；防守姿態再疊加 25 個百分點；畫面／戰報分開顯示地形及有效保護率；預覽與重播一致，不變更存檔格式 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
-| 文明 demo 可選戰場（Issue #172） | `examples/civilization_demo.cpp` | 宣戰前選河口、平原或北方高地，分別讓 Southbank／中立／Northland 取得 15% 保護；防守姿態額外疊加 25 個百分點；宣戰 log 記錄地形；存檔 v4 並保留 v1/v2/v3 載入相容 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 可選戰場（Issue #172） | `examples/civilization_demo.cpp` | 宣戰前選河口、平原或北方高地，分別讓 Southbank／中立／Northland 取得 15% 保護；防守姿態額外疊加 25 個百分點；宣戰 log 記錄地形；存檔 v4 記錄地形選擇，v5 延續記錄並新增編成選擇；保留 v1-v4 載入相容 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 戰場天候與適應戰術（Issue #174、#176、#178） | `examples/civilization_demo.cpp` | 月份導出 Clear/Rain/Rain/Snow 的確定性週期；雨天加強河岸防守並降 10% 戰備度、戰場補給 x1.2，雪天加強高地攻方防護並降 20% 戰備度、戰場補給 x1.4；Southbank AI 先處理低戰備與明顯兵力劣勢，再依攻守有效防護差選擇防守並記錄原因；顯示下月預報與本輪補給成本，不改存檔格式 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 先攻兵種交戰（Issue #180） | `examples/civilization_demo.cpp` | Northland 步兵／斥候與 Southbank 步兵／弓手使用既有先攻兵種解析；編成按初始兵力固定比例導出，逐月保存各兵種存活數，傷亡同步至軍隊存量；日誌／面板顯示兵種組成與傷亡，不新增存檔欄位 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 可選兵種編成（Issue #182） | `examples/civilization_demo.cpp` | 開戰前可選 Balanced 75/25、Vanguard 55/45、Infantry Line 90/10 步兵／斥候比例；選擇寫入 v5 action log，v1-v4 載入預設 Balanced；開戰後編成鎖定，AI 的步兵／弓手組成維持固定 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |

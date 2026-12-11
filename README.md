@@ -491,11 +491,12 @@ decision gives low readiness and a major force disadvantage priority, then
 chooses defense when terrain/weather protection differs by at least 20 points;
 the report records the deciding reason.
 Battle rounds use the initiative-group resolver: Northland fields infantry and
-fast scouts, while Southbank fields infantry and higher-damage archers. Initiative
-sets action order; weaker groups are targeted first. Group losses persist between
-monthly advances and are reflected in the army totals, event log, preview, and
-replay.
-Save format v4 records battlefield selection; v1/v2/v3 action logs remain loadable.
+fast scouts, while Southbank fields infantry and higher-damage archers. Before
+war, choose Balanced (75% infantry), Vanguard (55% infantry), or Infantry Line
+(90% infantry). Initiative sets action order; weaker groups are targeted first.
+Group losses persist between monthly advances and are reflected in the army
+totals, event log, preview, and replay. Save format v5 records formation
+selection; v1-v4 action logs remain loadable and default to Balanced.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can

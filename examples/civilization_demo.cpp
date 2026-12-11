@@ -42,7 +42,7 @@ constexpr float kNorthlandHighlandsDamageReduction = 0.15f;
 constexpr std::uint32_t kInfantryGroupId = 1;
 constexpr std::uint32_t kScoutGroupId = 2;
 constexpr std::uint32_t kArcherGroupId = 3;
-constexpr int kSaveFormatVersion = 4;
+constexpr int kSaveFormatVersion = 5;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
 constexpr const char* kSavePath = "riverlands-save.txt";
@@ -72,11 +72,18 @@ enum class BattleWeather {
     Snow,
 };
 
+enum class BattleFormation {
+    Balanced,
+    Vanguard,
+    InfantryLine,
+};
+
 enum class CommandType {
     Advance,
     SignPeacePact,
     DeclareWar,
     SelectBattleTerrain,
+    SelectBattleFormation,
 };
 
 struct DemoCommand {
@@ -85,7 +92,26 @@ struct DemoCommand {
     int leaderIndex = 0;
     BattleStance stance = BattleStance::Balanced;
     BattleTerrain terrain = BattleTerrain::SouthbankRiverCrossing;
+    BattleFormation formation = BattleFormation::Balanced;
 };
+
+const char* BattleFormationName(BattleFormation formation) {
+    switch (formation) {
+    case BattleFormation::Balanced: return "Balanced";
+    case BattleFormation::Vanguard: return "Vanguard";
+    case BattleFormation::InfantryLine: return "Infantry Line";
+    }
+    return "Balanced";
+}
+
+const char* BattleFormationDescription(BattleFormation formation) {
+    switch (formation) {
+    case BattleFormation::Balanced: return "75% infantry / 25% scouts";
+    case BattleFormation::Vanguard: return "55% infantry / 45% scouts";
+    case BattleFormation::InfantryLine: return "90% infantry / 10% scouts";
+    }
+    return "75% infantry / 25% scouts";
+}
 
 const char* BattleStanceName(BattleStance stance) {
     switch (stance) {
@@ -189,9 +215,11 @@ BattleStanceDecision ChooseSouthbankStance(float northForce,
 }
 
 std::vector<Civ::Military::BattleUnitGroup> BuildNorthlandBattleGroups(
-    float troops) {
-    return {{kInfantryGroupId, troops * 0.75f, 0.12f, 4.0f, 1.0f},
-            {kScoutGroupId, troops * 0.25f, 0.09f, 2.5f, 3.0f}};
+    float troops, BattleFormation formation) {
+    const float infantryRatio = formation == BattleFormation::Vanguard
+        ? 0.55f : formation == BattleFormation::InfantryLine ? 0.90f : 0.75f;
+    return {{kInfantryGroupId, troops * infantryRatio, 0.12f, 4.0f, 1.0f},
+            {kScoutGroupId, troops * (1.0f - infantryRatio), 0.09f, 2.5f, 3.0f}};
 }
 
 std::vector<Civ::Military::BattleUnitGroup> BuildSouthbankBattleGroups(
@@ -299,11 +327,13 @@ struct CivilizationGame {
     BattleWeather battleWeather = BattleWeather::Clear;
     int battleRoundMonth = 0;
     BattleStance battleStance = BattleStance::Balanced;
+    BattleFormation battleFormation = BattleFormation::Balanced;
     BattleStance southBattleStance = BattleStance::Balanced;
     std::string southBattleStanceReason = "no engagement yet";
     float northEffectiveTerrainReduction = 0.0f;
     float southEffectiveTerrainReduction = kSouthbankRiverDamageReduction;
     BattleTerrain nextBattleTerrain = BattleTerrain::SouthbankRiverCrossing;
+    BattleFormation nextBattleFormation = BattleFormation::Balanced;
     float northCombatReadiness = 1.0f;
     float southCombatReadiness = 1.0f;
     float northBattleSupplyUpkeep = 0.0f;
@@ -553,7 +583,8 @@ struct CivilizationGame {
 
     void StartBattle() {
         openingBattle = {};
-        northBattleGroups = BuildNorthlandBattleGroups(Troops(0));
+        northBattleGroups = BuildNorthlandBattleGroups(
+            Troops(0), battleFormation);
         southBattleGroups = BuildSouthbankBattleGroups(Troops(1));
         openingBattle.survivingAttackers = BattleGroupUnits(northBattleGroups);
         openingBattle.survivingDefenders = BattleGroupUnits(southBattleGroups);
@@ -687,7 +718,11 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
         static_cast<int>(command.terrain) <
             static_cast<int>(BattleTerrain::SouthbankRiverCrossing) ||
         static_cast<int>(command.terrain) >
-            static_cast<int>(BattleTerrain::NorthlandHighlands)) return false;
+            static_cast<int>(BattleTerrain::NorthlandHighlands) ||
+        static_cast<int>(command.formation) <
+            static_cast<int>(BattleFormation::Balanced) ||
+        static_cast<int>(command.formation) >
+            static_cast<int>(BattleFormation::InfantryLine)) return false;
     if (command.type == CommandType::SignPeacePact) {
         if (game.atWar) return false;
         const bool signedPact = game.treaties.Sign(
@@ -699,13 +734,20 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
         game.atWar = true;
         game.battleStance = command.stance;
         game.battleTerrain = command.terrain;
+        game.battleFormation = game.nextBattleFormation;
         game.nextBattleTerrain = command.terrain;
-        game.events.push_back("War declared against Southbank.");
+        game.events.push_back(std::string("War declared against Southbank with ") +
+            BattleFormationName(game.battleFormation) + " formation.");
         ResolveOpeningBattle(game);
     } else if (command.type == CommandType::SelectBattleTerrain) {
         game.nextBattleTerrain = command.terrain;
         game.events.push_back(std::string("Next battlefield set to ") +
                               BattleTerrainName(command.terrain) + ".");
+    } else if (command.type == CommandType::SelectBattleFormation) {
+        if (game.atWar || game.finished) return false;
+        game.nextBattleFormation = command.formation;
+        game.events.push_back(std::string("Next Northland formation set to ") +
+                              BattleFormationName(command.formation) + ".");
     } else if (command.type == CommandType::Advance) {
         const int order = static_cast<int>(command.order);
         if (order < static_cast<int>(Order::Balanced) ||
@@ -842,6 +884,8 @@ std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
         } else if (command.type == CommandType::DeclareWar) {
             output << "W " << static_cast<int>(command.stance) << ' '
                    << static_cast<int>(command.terrain) << '\n';
+        } else if (command.type == CommandType::SelectBattleFormation) {
+            output << "F " << static_cast<int>(command.formation) << '\n';
         } else {
             output << "T " << static_cast<int>(command.terrain) << '\n';
         }
@@ -900,7 +944,7 @@ bool DeserializeCommands(const std::string& text,
             parsed.push_back({CommandType::SignPeacePact,
                               Order::Balanced, 0});
         } else if (fields[0] == "W" &&
-                   ((version == 4 && fields.size() == 3) ||
+                   ((version >= 4 && fields.size() == 3) ||
                     (version == 3 &&
                      (fields.size() == 1 || fields.size() == 2)) ||
                     (version == 2 && fields.size() == 1))) {
@@ -913,7 +957,7 @@ bool DeserializeCommands(const std::string& text,
                  stance > static_cast<int>(BattleStance::Defensive))) {
                 return false;
             }
-            if (version == 4 &&
+            if (version >= 4 &&
                 (!ParseInteger(fields[1], stance) ||
                  stance < static_cast<int>(BattleStance::Balanced) ||
                  stance > static_cast<int>(BattleStance::Defensive) ||
@@ -927,7 +971,7 @@ bool DeserializeCommands(const std::string& text,
                               Order::Balanced, 0,
                               static_cast<BattleStance>(stance),
                               static_cast<BattleTerrain>(terrain)});
-        } else if (fields[0] == "T" && version == 4 &&
+        } else if (fields[0] == "T" && version >= 4 &&
                    fields.size() == 2) {
             int terrain = -1;
             if (!ParseInteger(fields[1], terrain) ||
@@ -939,6 +983,18 @@ bool DeserializeCommands(const std::string& text,
             parsed.push_back({CommandType::SelectBattleTerrain,
                 Order::Balanced, 0, BattleStance::Balanced,
                 static_cast<BattleTerrain>(terrain)});
+        } else if (fields[0] == "F" && version >= 5 &&
+                   fields.size() == 2) {
+            int formation = -1;
+            if (!ParseInteger(fields[1], formation) ||
+                formation < static_cast<int>(BattleFormation::Balanced) ||
+                formation > static_cast<int>(BattleFormation::InfantryLine)) {
+                return false;
+            }
+            parsed.push_back({CommandType::SelectBattleFormation,
+                Order::Balanced, 0, BattleStance::Balanced,
+                BattleTerrain::SouthbankRiverCrossing,
+                static_cast<BattleFormation>(formation)});
         } else {
             return false;
         }
@@ -1040,6 +1096,8 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.battleResolved << ':' << game.battleOngoing << ':'
           << static_cast<int>(game.battleTerrain) << ':'
           << static_cast<int>(game.nextBattleTerrain) << ':'
+          << static_cast<int>(game.battleFormation) << ':'
+          << static_cast<int>(game.nextBattleFormation) << ':'
           << static_cast<int>(game.battleWeather) << ':'
           << game.battleRoundMonth << ':'
           << static_cast<int>(game.battleStance) << ':'
@@ -1398,6 +1456,23 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     }
     ImGui::TextWrapped("River crossing favors Southbank (+15%% defense); highlands favor Northland (+15%%); plains are neutral.");
     ImGui::TextWrapped("Rain increases river protection by 10 percentage points and reduces readiness by 10%%; snow boosts highland protection by 10 points and reduces readiness by 20%%.");
+    static const char* formationNames[] = {
+        "Balanced", "Vanguard", "Infantry Line"};
+    int selectedFormation = static_cast<int>(game.nextBattleFormation);
+    if (!game.atWar && !game.finished) {
+        if (ImGui::Combo("Northland formation", &selectedFormation,
+                         formationNames, IM_ARRAYSIZE(formationNames))) {
+            ApplyCommand(game, {CommandType::SelectBattleFormation,
+                Order::Balanced, 0, BattleStance::Balanced,
+                BattleTerrain::SouthbankRiverCrossing,
+                static_cast<BattleFormation>(selectedFormation)}, true);
+        }
+    } else {
+        ImGui::TextDisabled("Northland formation: %s",
+            BattleFormationName(game.battleFormation));
+    }
+    ImGui::TextWrapped("%s", BattleFormationDescription(
+        game.nextBattleFormation));
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished) {
