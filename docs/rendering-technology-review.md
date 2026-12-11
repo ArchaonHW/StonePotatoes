@@ -68,6 +68,9 @@ Frame time includes presentation/vsync; these values are diagnostic and are
 not CI performance thresholds. Both modes issue one logical indexed draw per
 instance, so consider draw batching only if the benchmark shows material CPU
 submission cost at representative scene sizes.
+The Vulkan CI job also records a fixed Mesa software-driver run in its Actions
+summary. This gives a repeatable reference environment, but it is not a proxy
+for target hardware and is not used as a pass/fail performance threshold.
 
 ### Deferred options
 

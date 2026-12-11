@@ -89,11 +89,21 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build-vulkan -DCMAKE_BUILD_TYPE=Release
-          -DSTONEPOTATOES_BUILD_EXAMPLES=OFF
+          -DSTONEPOTATOES_BUILD_EXAMPLES=ON
       - name: Build Vulkan backend
-        run: cmake --build build-vulkan --target StonePotatoesVulkanTests StonePotatoesVulkanPresentationSmoke StonePotatoesVulkanComputeRendererDemo StonePotatoesEditor StonePotatoesEditorTests -j"$(nproc)"
+        run: cmake --build build-vulkan --target StonePotatoesVulkanTests StonePotatoesVulkanPresentationSmoke StonePotatoesVulkanComputeRendererDemo StonePotatoesIndexedMeshSubmissionBenchmark StonePotatoesEditor StonePotatoesEditorTests -j"$(nproc)"
       - name: Test Vulkan backend
         run: ctest --test-dir build-vulkan -R 'vulkan_(unit|compute_renderer_runtime|presentation_resize_runtime)|editor_(session_unit|runtime_smoke)' --output-on-failure --timeout 300
+      - name: Record software Vulkan indexed-mesh benchmark
+        run: |
+          set -o pipefail
+          {
+            echo '### Indexed-mesh submission benchmark (Mesa software Vulkan)'
+            echo 'Reference data only; frame timings are not a CI performance threshold.'
+            echo '```text'
+            VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json xvfb-run -a ./build-vulkan/examples/StonePotatoesIndexedMeshSubmissionBenchmark --instances=500 --frames=60
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   coverage:
     name: C++ coverage (gcov/lcov)
