@@ -11,8 +11,9 @@ opt-in flat metallic-roughness PBR slice, and an optional Vulkan indexed opaque
 mesh pass with per-swapchain depth attachments and per-pixel Cook-Torrance
 metallic-roughness lighting. Indexed draw calls accept affine model transforms;
 PBR vertex normals use the inverse-transpose transform. CPU-only builds retain
-the transformed flat triangle fallback. 2D sprite batching remains a follow-up
-opportunity.
+the transformed flat triangle fallback. Renderer-owned mesh handles retain
+persistent Vulkan vertex/index buffers and submit per-instance transform and
+material data. 2D sprite batching remains a follow-up opportunity.
 
 ## Decision proposal
 

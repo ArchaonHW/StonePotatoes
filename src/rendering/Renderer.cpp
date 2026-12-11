@@ -5,9 +5,25 @@
 #include "../core/logging/Logger.h"
 
 #include <cmath>
+#include <limits>
+#include <vector>
 
 namespace StonePotatoes::Rendering {
 namespace {
+struct IndexedMeshData {
+    std::vector<glm::vec3> vertices;
+    std::vector<glm::vec3> normals;
+    std::vector<std::uint32_t> indices;
+    bool pbr = false;
+};
+
+struct IndexedMeshInstance {
+    Renderer::IndexedMesh3DHandle mesh = Renderer::InvalidIndexedMesh3D;
+    glm::mat4 transform{1.0f};
+    glm::vec4 baseColor{1.0f};
+    glm::vec4 material{};
+};
+
 bool IsFiniteVector(const glm::vec3& value) {
     return std::isfinite(value.x) && std::isfinite(value.y) &&
            std::isfinite(value.z);
@@ -71,6 +87,7 @@ struct MeshVertex {
 };
 
 struct MeshPushConstants {
+    glm::mat4 model{1.0f};
     glm::vec4 baseColor{1.0f};
     glm::vec4 material{};
 };
@@ -83,7 +100,7 @@ struct MeshSceneUniform {
 };
 static_assert(sizeof(glm::vec3) == sizeof(float) * 3);
 static_assert(sizeof(MeshVertex) == sizeof(float) * 6);
-static_assert(sizeof(MeshPushConstants) == sizeof(float) * 8);
+static_assert(sizeof(MeshPushConstants) == sizeof(float) * 24);
 static_assert(sizeof(MeshSceneUniform) == sizeof(float) * 32);
 
 std::vector<std::uint32_t> ReadSpirv(const char* path) {
@@ -100,6 +117,14 @@ std::vector<std::uint32_t> ReadSpirv(const char* path) {
 } // namespace
 
 struct Renderer::Impl {
+    struct StaticIndexedMesh {
+        IndexedMeshData data;
+        VkBuffer vertexBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+        VkBuffer indexBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory indexMemory = VK_NULL_HANDLE;
+    };
+
     explicit Impl(std::shared_ptr<GPU::VulkanContext> sharedContext)
         : context(std::move(sharedContext)),
           presentation(std::make_unique<VulkanPresentationSmoke>(context)) {}
@@ -119,6 +144,8 @@ struct Renderer::Impl {
     std::vector<MeshVertex> indexedVertices;
     std::vector<std::uint32_t> indexedIndices;
     std::vector<IndexedMeshRange> indexedMeshes;
+    std::vector<std::unique_ptr<StaticIndexedMesh>> staticMeshes;
+    std::vector<IndexedMeshInstance> meshInstances;
     Detail::Renderer2D sprites2D;
     Detail::Renderer3D geometry3D;
     glm::vec2 viewCenter{0.0f, 0.0f};
@@ -252,7 +279,10 @@ struct Renderer::Impl {
         dynamic.dynamicStateCount = 2;
         dynamic.pDynamicStates = dynamicStates;
         if (!meshPipelineLayout) {
-            VkPushConstantRange pushRange{VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+            VkPushConstantRange pushRange{
+                                          VK_SHADER_STAGE_VERTEX_BIT |
+                                              VK_SHADER_STAGE_FRAGMENT_BIT,
+                                          0,
                                           sizeof(MeshPushConstants)};
             VkPipelineLayoutCreateInfo layout{
                 VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -464,6 +494,49 @@ struct Renderer::Impl {
         return true;
     }
 
+    void DestroyStaticMesh(StaticIndexedMesh& mesh) {
+        const VkDevice device = context ? context->GetDevice() : VK_NULL_HANDLE;
+        if (!device) return;
+        if (mesh.vertexBuffer) vkDestroyBuffer(device, mesh.vertexBuffer, nullptr);
+        if (mesh.vertexMemory) vkFreeMemory(device, mesh.vertexMemory, nullptr);
+        if (mesh.indexBuffer) vkDestroyBuffer(device, mesh.indexBuffer, nullptr);
+        if (mesh.indexMemory) vkFreeMemory(device, mesh.indexMemory, nullptr);
+        mesh.vertexBuffer = VK_NULL_HANDLE;
+        mesh.vertexMemory = VK_NULL_HANDLE;
+        mesh.indexBuffer = VK_NULL_HANDLE;
+        mesh.indexMemory = VK_NULL_HANDLE;
+    }
+
+    bool UploadStaticMesh(StaticIndexedMesh& mesh) {
+        std::vector<MeshVertex> vertices;
+        vertices.reserve(mesh.data.vertices.size());
+        for (std::size_t i = 0; i < mesh.data.vertices.size(); ++i) {
+            const glm::vec3 normal = mesh.data.pbr
+                ? glm::normalize(mesh.data.normals[i])
+                : glm::vec3(0.0f, 0.0f, 1.0f);
+            vertices.push_back({mesh.data.vertices[i], normal});
+        }
+        const VkDeviceSize vertexBytes = vertices.size() * sizeof(MeshVertex);
+        const VkDeviceSize indexBytes =
+            mesh.data.indices.size() * sizeof(std::uint32_t);
+        if (!UploadBuffer(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices.data(),
+                          vertexBytes, mesh.vertexBuffer, mesh.vertexMemory) ||
+            !UploadBuffer(VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                mesh.data.indices.data(), indexBytes, mesh.indexBuffer,
+                mesh.indexMemory)) {
+            DestroyStaticMesh(mesh);
+            return false;
+        }
+        return true;
+    }
+
+    void DestroyAllStaticMeshes() {
+        for (auto& mesh : staticMeshes)
+            if (mesh) DestroyStaticMesh(*mesh);
+        staticMeshes.clear();
+        meshInstances.clear();
+    }
+
     void RecordIndexedMeshes(VkCommandBuffer commandBuffer,
                              const VkExtent2D& extent,
                              VkBuffer vertexBuffer, VkBuffer indexBuffer) {
@@ -483,9 +556,11 @@ struct Renderer::Impl {
         vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
         vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
         for (const auto& range : indexedMeshes) {
-            const MeshPushConstants push{range.baseColor, range.material};
+            const MeshPushConstants push{glm::mat4(1.0f), range.baseColor,
+                                         range.material};
             vkCmdPushConstants(commandBuffer, meshPipelineLayout,
-                VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                0, sizeof(push), &push);
             vkCmdDrawIndexed(commandBuffer, range.indexCount, 1,
                              range.firstIndex, 0, 0);
         }
@@ -494,6 +569,44 @@ struct Renderer::Impl {
         (void)extent;
         (void)vertexBuffer;
         (void)indexBuffer;
+#endif
+    }
+
+    void RecordMeshInstances(VkCommandBuffer commandBuffer,
+                             const VkExtent2D& extent) {
+#ifdef SP_RENDERING_MESH_SHADERS
+        if (meshInstances.empty() || !meshPipeline) return;
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          meshPipeline);
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            meshPipelineLayout, 0, 1, &meshDescriptorSet, 0, nullptr);
+        VkViewport viewport{0.0f, 0.0f, static_cast<float>(extent.width),
+                            static_cast<float>(extent.height), 0.0f, 1.0f};
+        VkRect2D scissor{{0, 0}, extent};
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+        for (const auto& instance : meshInstances) {
+            const std::size_t slot = static_cast<std::size_t>(instance.mesh - 1);
+            if (slot >= staticMeshes.size() || !staticMeshes[slot]) continue;
+            const StaticIndexedMesh& mesh = *staticMeshes[slot];
+            const VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(commandBuffer, 0, 1,
+                                   &mesh.vertexBuffer, &offset);
+            vkCmdBindIndexBuffer(commandBuffer, mesh.indexBuffer, 0,
+                                 VK_INDEX_TYPE_UINT32);
+            const MeshPushConstants push{instance.transform,
+                                         instance.baseColor,
+                                         instance.material};
+            vkCmdPushConstants(commandBuffer, meshPipelineLayout,
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                0, sizeof(push), &push);
+            vkCmdDrawIndexed(commandBuffer,
+                static_cast<std::uint32_t>(mesh.data.indices.size()), 1,
+                0, 0, 0);
+        }
+#else
+        (void)commandBuffer;
+        (void)extent;
 #endif
     }
 
@@ -513,6 +626,29 @@ struct Renderer::Impl {
                 else
                     geometry3D.DrawTriangle(a.position, b.position,
                         c.position, glm::vec3(range.baseColor));
+            }
+        }
+    }
+
+    void QueueMeshInstanceFallback() {
+        for (const auto& instance : meshInstances) {
+            const std::size_t slot = static_cast<std::size_t>(instance.mesh - 1);
+            if (slot >= staticMeshes.size() || !staticMeshes[slot]) continue;
+            const IndexedMeshData& mesh = staticMeshes[slot]->data;
+            for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+                const glm::vec3 a = TransformPosition(instance.transform,
+                    mesh.vertices[mesh.indices[i]]);
+                const glm::vec3 b = TransformPosition(instance.transform,
+                    mesh.vertices[mesh.indices[i + 1]]);
+                const glm::vec3 c = TransformPosition(instance.transform,
+                    mesh.vertices[mesh.indices[i + 2]]);
+                if (instance.material.z >= 0.5f)
+                    geometry3D.DrawPbrTriangle(a, b, c,
+                        {glm::vec3(instance.baseColor), instance.material.x,
+                         instance.material.y});
+                else
+                    geometry3D.DrawTriangle(a, b, c,
+                                             glm::vec3(instance.baseColor));
             }
         }
     }
@@ -550,6 +686,7 @@ struct Renderer::Impl {
 
     void ShutdownImGui() {
         if (context && context->GetDevice()) vkDeviceWaitIdle(context->GetDevice());
+        DestroyAllStaticMeshes();
         ShutdownMeshPipeline();
         sprites2D.ReleaseUserTextureReferences();
         if (imguiVulkan) ImGui_ImplVulkan_Shutdown();
@@ -633,6 +770,7 @@ bool Renderer::EndFrame() {
     VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
     VkDeviceMemory indexMemory = VK_NULL_HANDLE;
     bool meshUploadReady = false;
+    bool meshPipelineReady = false;
     bool meshFallbackQueued = false;
     if (!im.indexedMeshes.empty() && !im.indexedVertices.empty() &&
         !im.indexedIndices.empty() &&
@@ -653,11 +791,20 @@ bool Renderer::EndFrame() {
             meshFallbackQueued = true;
             im.QueueIndexedMeshFallback();
         }
-        if (meshUploadReady && !im.CreateMeshPipeline()) {
+    }
+    if (meshUploadReady || !im.meshInstances.empty()) {
+        meshPipelineReady = im.CreateMeshPipeline();
+        if (!meshPipelineReady) {
             STONEPOTATOES_LOG_ERROR("Vulkan indexed mesh pipeline creation failed");
-            meshUploadReady = false;
-            meshFallbackQueued = true;
-            im.QueueIndexedMeshFallback();
+            if (meshUploadReady) {
+                meshUploadReady = false;
+                meshFallbackQueued = true;
+                im.QueueIndexedMeshFallback();
+            }
+            if (!im.meshInstances.empty()) {
+                meshFallbackQueued = true;
+                im.QueueMeshInstanceFallback();
+            }
         }
     }
     if (meshFallbackQueued)
@@ -671,7 +818,7 @@ bool Renderer::EndFrame() {
     clear.float32[3] = 1.0f;
     ImDrawData* drawData = ImGui::GetDrawData();
     const bool presented = im.presentation->PresentFrame(
-        clear, [&im, drawData, meshUploadReady, vertexBuffer,
+        clear, [&im, drawData, meshUploadReady, meshPipelineReady, vertexBuffer,
                 indexBuffer](VkCommandBuffer commandBuffer) {
             const VkRenderPass renderPass = im.presentation->GetRenderPass();
             if (renderPass != im.imguiPipelineRenderPass) {
@@ -682,18 +829,15 @@ bool Renderer::EndFrame() {
                 ImGui_ImplVulkan_CreateMainPipeline(&pipelineInfo);
                 im.imguiPipelineRenderPass = renderPass;
             }
-            if (meshUploadReady) {
-                if (im.CreateMeshPipeline()) {
-                    const VkExtent2D extent = im.presentation->GetExtent();
-                    if (im.UpdateMeshSceneUniform(extent))
+            if (meshPipelineReady) {
+                const VkExtent2D extent = im.presentation->GetExtent();
+                if (im.UpdateMeshSceneUniform(extent)) {
+                    if (meshUploadReady)
                         im.RecordIndexedMeshes(commandBuffer, extent,
                             vertexBuffer, indexBuffer);
-                    else
-                        STONEPOTATOES_LOG_ERROR(
-                            "Vulkan mesh scene uniform update failed");
+                    im.RecordMeshInstances(commandBuffer, extent);
                 } else {
-                    STONEPOTATOES_LOG_ERROR(
-                        "Vulkan indexed mesh pipeline recreation failed");
+                    STONEPOTATOES_LOG_ERROR("Vulkan mesh scene uniform update failed");
                 }
             }
             ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
@@ -706,6 +850,7 @@ bool Renderer::EndFrame() {
     im.indexedVertices.clear();
     im.indexedIndices.clear();
     im.indexedMeshes.clear();
+    im.meshInstances.clear();
     if (!presented) {
         STONEPOTATOES_LOG_ERROR("Vulkan renderer frame failed: %s",
                                 im.presentation->LastError().c_str());
@@ -799,6 +944,102 @@ void Renderer::DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
                                  const glm::vec3& c,
                                  const PBRMaterial& material) {
     m_Impl->geometry3D.DrawPbrTriangle(a, b, c, material);
+}
+
+Renderer::IndexedMesh3DHandle Renderer::CreateIndexedMesh3D(
+    std::span<const glm::vec3> vertices,
+    std::span<const std::uint32_t> indices) {
+    Impl& im = *m_Impl;
+    if (!im.initialized || vertices.size() < 3 || indices.empty() ||
+        indices.size() % 3 != 0 ||
+        vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        indices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        im.staticMeshes.size() >=
+            std::numeric_limits<IndexedMesh3DHandle>::max() - 1)
+        return InvalidIndexedMesh3D;
+    for (const auto& vertex : vertices)
+        if (!IsFiniteVector(vertex)) return InvalidIndexedMesh3D;
+    for (const auto index : indices)
+        if (index >= vertices.size()) return InvalidIndexedMesh3D;
+    auto mesh = std::make_unique<Impl::StaticIndexedMesh>();
+    mesh->data.vertices.assign(vertices.begin(), vertices.end());
+    mesh->data.indices.assign(indices.begin(), indices.end());
+#ifdef SP_RENDERING_MESH_SHADERS
+    if (!im.UploadStaticMesh(*mesh)) return InvalidIndexedMesh3D;
+#endif
+    im.staticMeshes.push_back(std::move(mesh));
+    return static_cast<IndexedMesh3DHandle>(im.staticMeshes.size());
+}
+
+Renderer::IndexedMesh3DHandle Renderer::CreateIndexedPbrMesh3D(
+    std::span<const glm::vec3> vertices, std::span<const glm::vec3> normals,
+    std::span<const std::uint32_t> indices) {
+    Impl& im = *m_Impl;
+    if (!im.initialized || vertices.size() < 3 || vertices.size() != normals.size() ||
+        indices.empty() || indices.size() % 3 != 0 ||
+        vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        indices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        im.staticMeshes.size() >=
+            std::numeric_limits<IndexedMesh3DHandle>::max() - 1)
+        return InvalidIndexedMesh3D;
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        if (!IsFiniteVector(vertices[i]) || !IsFiniteVector(normals[i]) ||
+            glm::dot(normals[i], normals[i]) <= 1.0e-12f)
+            return InvalidIndexedMesh3D;
+    }
+    for (const auto index : indices)
+        if (index >= vertices.size()) return InvalidIndexedMesh3D;
+    auto mesh = std::make_unique<Impl::StaticIndexedMesh>();
+    mesh->data.vertices.assign(vertices.begin(), vertices.end());
+    mesh->data.normals.assign(normals.begin(), normals.end());
+    mesh->data.indices.assign(indices.begin(), indices.end());
+    mesh->data.pbr = true;
+#ifdef SP_RENDERING_MESH_SHADERS
+    if (!im.UploadStaticMesh(*mesh)) return InvalidIndexedMesh3D;
+#endif
+    im.staticMeshes.push_back(std::move(mesh));
+    return static_cast<IndexedMesh3DHandle>(im.staticMeshes.size());
+}
+
+bool Renderer::DestroyIndexedMesh3D(IndexedMesh3DHandle handle) {
+    Impl& im = *m_Impl;
+    if (!handle || handle > im.staticMeshes.size() ||
+        !im.staticMeshes[handle - 1]) return false;
+    vkDeviceWaitIdle(im.context->GetDevice());
+    std::erase_if(im.meshInstances, [handle](const IndexedMeshInstance& draw) {
+        return draw.mesh == handle;
+    });
+    im.DestroyStaticMesh(*im.staticMeshes[handle - 1]);
+    im.staticMeshes[handle - 1].reset();
+    return true;
+}
+
+void Renderer::DrawIndexedMesh3D(IndexedMesh3DHandle handle,
+                                 const glm::vec3& color,
+                                 const glm::mat4& modelTransform) {
+    Impl& im = *m_Impl;
+    if (!im.initialized || !handle || handle > im.staticMeshes.size() ||
+        !im.staticMeshes[handle - 1] || !IsFiniteVector(color) ||
+        !IsValidModelTransform(modelTransform)) return;
+    const glm::vec3 clamped = glm::clamp(color, glm::vec3(0.0f), glm::vec3(1.0f));
+    im.meshInstances.push_back({handle, modelTransform,
+        glm::vec4(clamped, 1.0f), {0.0f, 0.5f, 0.0f, 0.0f}});
+}
+
+void Renderer::DrawIndexedPbrMesh3D(
+    IndexedMesh3DHandle handle, const PBRMaterial& material,
+    const glm::mat4& modelTransform) {
+    Impl& im = *m_Impl;
+    if (!im.initialized || !handle || handle > im.staticMeshes.size() ||
+        !im.staticMeshes[handle - 1] || !IsFiniteVector(material.baseColor) ||
+        !std::isfinite(material.metallic) || !std::isfinite(material.roughness) ||
+        !IsValidModelTransform(modelTransform)) return;
+    const glm::vec3 baseColor = glm::clamp(material.baseColor,
+        glm::vec3(0.0f), glm::vec3(1.0f));
+    im.meshInstances.push_back({handle, modelTransform,
+        glm::vec4(baseColor, 1.0f),
+        {std::clamp(material.metallic, 0.0f, 1.0f),
+         std::clamp(material.roughness, 0.045f, 1.0f), 1.0f, 0.0f}});
 }
 
 void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
@@ -960,6 +1201,7 @@ struct Renderer::Impl {
     bool imguiContext = false;
     bool imguiGlfw = false;
     bool imguiOpenGL = false;
+    std::vector<std::unique_ptr<IndexedMeshData>> staticMeshes;
     Detail::Renderer2D sprites2D;
     Detail::Renderer3D geometry3D;
 };
@@ -1006,6 +1248,7 @@ bool Renderer::Initialize(const Config& cfg) {
 void Renderer::Shutdown() {
     if (!m_Impl) return;
     m_Impl->sprites2D.ReleaseUserTextureReferences();
+    m_Impl->staticMeshes.clear();
     if (m_Impl->imguiOpenGL) ImGui_ImplOpenGL2_Shutdown();
     m_Impl->imguiOpenGL = false;
     if (m_Impl->imguiGlfw) ImGui_ImplGlfw_Shutdown();
@@ -1133,6 +1376,76 @@ void Renderer::DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
                                  const glm::vec3& c,
                                  const PBRMaterial& material) {
     m_Impl->geometry3D.DrawPbrTriangle(a, b, c, material);
+}
+
+Renderer::IndexedMesh3DHandle Renderer::CreateIndexedMesh3D(
+    std::span<const glm::vec3> vertices,
+    std::span<const std::uint32_t> indices) {
+    if (!m_Impl->window || vertices.size() < 3 || indices.empty() ||
+        indices.size() % 3 != 0 ||
+        m_Impl->staticMeshes.size() >=
+            std::numeric_limits<IndexedMesh3DHandle>::max() - 1)
+        return InvalidIndexedMesh3D;
+    for (const auto& vertex : vertices)
+        if (!IsFiniteVector(vertex)) return InvalidIndexedMesh3D;
+    for (const auto index : indices)
+        if (index >= vertices.size()) return InvalidIndexedMesh3D;
+    auto mesh = std::make_unique<IndexedMeshData>();
+    mesh->vertices.assign(vertices.begin(), vertices.end());
+    mesh->indices.assign(indices.begin(), indices.end());
+    m_Impl->staticMeshes.push_back(std::move(mesh));
+    return static_cast<IndexedMesh3DHandle>(m_Impl->staticMeshes.size());
+}
+
+Renderer::IndexedMesh3DHandle Renderer::CreateIndexedPbrMesh3D(
+    std::span<const glm::vec3> vertices, std::span<const glm::vec3> normals,
+    std::span<const std::uint32_t> indices) {
+    if (!m_Impl->window || vertices.size() < 3 || vertices.size() != normals.size() ||
+        indices.empty() || indices.size() % 3 != 0 ||
+        m_Impl->staticMeshes.size() >=
+            std::numeric_limits<IndexedMesh3DHandle>::max() - 1)
+        return InvalidIndexedMesh3D;
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+        if (!IsFiniteVector(vertices[i]) || !IsFiniteVector(normals[i]) ||
+            glm::dot(normals[i], normals[i]) <= 1.0e-12f)
+            return InvalidIndexedMesh3D;
+    for (const auto index : indices)
+        if (index >= vertices.size()) return InvalidIndexedMesh3D;
+    auto mesh = std::make_unique<IndexedMeshData>();
+    mesh->vertices.assign(vertices.begin(), vertices.end());
+    mesh->normals.assign(normals.begin(), normals.end());
+    mesh->indices.assign(indices.begin(), indices.end());
+    mesh->pbr = true;
+    m_Impl->staticMeshes.push_back(std::move(mesh));
+    return static_cast<IndexedMesh3DHandle>(m_Impl->staticMeshes.size());
+}
+
+bool Renderer::DestroyIndexedMesh3D(IndexedMesh3DHandle handle) {
+    if (!handle || handle > m_Impl->staticMeshes.size() ||
+        !m_Impl->staticMeshes[handle - 1]) return false;
+    m_Impl->staticMeshes[handle - 1].reset();
+    return true;
+}
+
+void Renderer::DrawIndexedMesh3D(IndexedMesh3DHandle handle,
+                                 const glm::vec3& color,
+                                 const glm::mat4& modelTransform) {
+    if (!m_Impl->window || !handle || handle > m_Impl->staticMeshes.size() ||
+        !m_Impl->staticMeshes[handle - 1] || !IsFiniteVector(color) ||
+        !IsValidModelTransform(modelTransform)) return;
+    const auto& mesh = *m_Impl->staticMeshes[handle - 1];
+    DrawIndexedMesh3D(mesh.vertices, mesh.indices, color, modelTransform);
+}
+
+void Renderer::DrawIndexedPbrMesh3D(
+    IndexedMesh3DHandle handle, const PBRMaterial& material,
+    const glm::mat4& modelTransform) {
+    if (!m_Impl->window || !handle || handle > m_Impl->staticMeshes.size() ||
+        !m_Impl->staticMeshes[handle - 1] ||
+        !m_Impl->staticMeshes[handle - 1]->pbr) return;
+    const auto& mesh = *m_Impl->staticMeshes[handle - 1];
+    DrawIndexedPbrMesh3D(mesh.vertices, mesh.normals, mesh.indices,
+                         material, modelTransform);
 }
 
 void Renderer::DrawIndexedMesh3D(std::span<const glm::vec3> vertices,

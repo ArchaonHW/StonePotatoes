@@ -12,10 +12,11 @@ layout(set = 0, binding = 0) uniform MeshScene {
     vec4 ambientRadiance;
 } scene;
 
-layout(push_constant) uniform MeshMaterial {
+layout(push_constant) uniform MeshDraw {
+    mat4 model;
     vec4 baseColor;
     vec4 material; // metallic, roughness, PBR enabled, reserved
-} mesh;
+} draw;
 
 const float PI = 3.14159265358979323846;
 
@@ -40,14 +41,14 @@ vec3 fresnelSchlick(float vDotH, vec3 f0) {
 }
 
 void main() {
-    vec3 albedo = clamp(mesh.baseColor.rgb, vec3(0.0), vec3(1.0));
-    if (mesh.material.z < 0.5) {
+    vec3 albedo = clamp(draw.baseColor.rgb, vec3(0.0), vec3(1.0));
+    if (draw.material.z < 0.5) {
         outColor = vec4(albedo, 1.0);
         return;
     }
 
-    float metallic = clamp(mesh.material.x, 0.0, 1.0);
-    float roughness = clamp(mesh.material.y, 0.045, 1.0);
+    float metallic = clamp(draw.material.x, 0.0, 1.0);
+    float roughness = clamp(draw.material.y, 0.045, 1.0);
     vec3 n = normalize(inWorldNormal);
     vec3 v = normalize(scene.viewPosition.xyz - inWorldPosition);
     vec3 l = normalize(scene.lightDirection.xyz);
