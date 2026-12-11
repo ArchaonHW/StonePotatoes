@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ecs/system/System.h"
+#include "ecs/entity/Entity.h"
 #include "math/Vec2.h"
 
 #include <cstddef>
@@ -57,6 +58,17 @@ struct Restitution2D {
     float coefficient = 0.0f;
 };
 
+// One deterministic, per-tick contact observation. Participants are ordered
+// by entity ID; normal points from first to second. Physics queues these on
+// the world's EventBus, so subscribers receive them during end-of-tick dispatch.
+struct PhysicsContactEvent {
+    ECS::Entity first;
+    ECS::Entity second;
+    Math::Vec2 normal{};
+    Math::Vec2 point{};
+    bool swept = false;
+};
+
 static_assert(std::is_trivially_copyable_v<Transform2D>);
 static_assert(std::is_trivially_copyable_v<Rotation2D>);
 static_assert(std::is_trivially_copyable_v<RigidBody2D>);
@@ -68,7 +80,8 @@ void RegisterPhysicsComponents(ECS::World& world);
 // Integrates bodies with semi-implicit Euler, then performs bounded,
 // entity-ID ordered iterations over discrete oriented-box contacts with
 // optional restitution and Coulomb friction, plus event-driven swept SAT
-// contacts with conservative advancement for rotating boxes.
+// contacts with conservative advancement for rotating boxes. Resolved
+// contacts queue one PhysicsContactEvent per entity pair per physics tick.
 // Use Game::SetFixedStep to feed this system a stable tick; inverseMass == 0
 // disables translation and inverseInertia == 0 disables rotation. Contact
 // impulses affect both velocities using an estimated OBB contact point;

@@ -455,7 +455,8 @@ bool CalculateContactVelocities(const CollisionBody& a,
            std::isfinite(angularVelocityB);
 }
 
-bool ResolvePair(CollisionBody& a, CollisionBody& b) {
+bool ResolvePair(CollisionBody& a, CollisionBody& b,
+                 PhysicsContactEvent& contactEvent) {
     const Math::Vec2 centerDelta =
         b.transform->position - a.transform->position;
     if (!IsFinite(centerDelta)) return false;
@@ -492,6 +493,10 @@ bool ResolvePair(CollisionBody& a, CollisionBody& b) {
     const float inverseMassSum = a.body->inverseMass + b.body->inverseMass;
     if (!std::isfinite(inverseMassSum) || inverseMassSum < 0.0f)
         return false;
+    if (inverseMassSum + GetCollisionInverseInertia(a) +
+            GetCollisionInverseInertia(b) <= 0.0f) {
+        return false;
+    }
     const float aShare = inverseMassSum > 0.0f
         ? a.body->inverseMass / inverseMassSum : 0.0f;
     const float bShare = inverseMassSum > 0.0f
@@ -515,6 +520,8 @@ bool ResolvePair(CollisionBody& a, CollisionBody& b) {
                                    velocityA, velocityB,
                                    angularVelocityA, angularVelocityB))
         return false;
+
+    contactEvent = {a.entity, b.entity, normal, contactPoint, false};
 
     const bool changed = positionA.x != a.transform->position.x ||
                          positionA.y != a.transform->position.y ||
@@ -685,7 +692,8 @@ bool FindSweptBoxHit(const CollisionBody& a, const CollisionBody& b,
 void ResolveContinuousContacts(
     std::vector<CollisionBody>& bodies,
     float deltaTime,
-    std::vector<std::pair<std::size_t, std::size_t>>& allCandidates) {
+    std::vector<std::pair<std::size_t, std::size_t>>& allCandidates,
+    std::vector<PhysicsContactEvent>& contacts) {
     const std::size_t maxEvents = bodies.size() >= 64
         ? 256 : std::max<std::size_t>(4, bodies.size() * 4);
     std::vector<Math::Vec2> segmentStarts(bodies.size());
@@ -805,6 +813,9 @@ void ResolveContinuousContacts(
             return;
         }
 
+        contacts.push_back({a.entity, b.entity, earliestHit.normal,
+                            contactPoint, true});
+
         const float nextRemainingTime =
             remainingTime * (1.0f - earliestHit.fraction);
         if (!std::isfinite(nextRemainingTime)) return;
@@ -831,7 +842,8 @@ ContactSolveStats ResolveContacts(
     ECS::World& world,
     const std::map<ECS::EntityID, Math::Vec2>& previousPositions,
     const std::map<ECS::EntityID, float>& previousRotations,
-    float deltaTime) {
+    float deltaTime,
+    std::vector<PhysicsContactEvent>& contacts) {
     std::vector<CollisionBody> bodies;
     world.ForEach<Transform2D, RigidBody2D, BoxCollider2D>(
         [&world, &bodies, &previousPositions, &previousRotations](ECS::Entity entity,
@@ -877,7 +889,7 @@ ContactSolveStats ResolveContacts(
                     body.previousRotationRadians != body.rotationRadians);
         });
     if (bodies.size() > 1 && hasMovingPath) {
-        ResolveContinuousContacts(bodies, deltaTime, allCandidates);
+        ResolveContinuousContacts(bodies, deltaTime, allCandidates, contacts);
     }
 
     for (std::size_t iteration = 0;
@@ -888,8 +900,11 @@ ContactSolveStats ResolveContacts(
 
         bool changed = false;
         for (const auto& candidate : candidates) {
-            if (ResolvePair(bodies[candidate.first],
-                            bodies[candidate.second])) {
+            PhysicsContactEvent contact;
+            const bool pairChanged = ResolvePair(
+                bodies[candidate.first], bodies[candidate.second], contact);
+            if (contact.first.IsValid()) contacts.push_back(contact);
+            if (pairChanged) {
                 changed = true;
             }
         }
@@ -1008,9 +1023,20 @@ void Physics2DSystem::Update(ECS::World* world, float deltaTime) {
             }
         });
 
-    const ContactSolveStats stats =
-        ResolveContacts(*world, previousPositions, previousRotations,
-                        deltaTime);
+    std::vector<PhysicsContactEvent> contacts;
+    const ContactSolveStats stats = ResolveContacts(
+        *world, previousPositions, previousRotations, deltaTime, contacts);
+    std::stable_sort(contacts.begin(), contacts.end(),
+        [](const PhysicsContactEvent& a, const PhysicsContactEvent& b) {
+            return a.first.id < b.first.id ||
+                (a.first.id == b.first.id && a.second.id < b.second.id);
+        });
+    contacts.erase(std::unique(contacts.begin(), contacts.end(),
+        [](const PhysicsContactEvent& a, const PhysicsContactEvent& b) {
+            return a.first == b.first && a.second == b.second;
+        }), contacts.end());
+    for (const PhysicsContactEvent& contact : contacts)
+        world->GetEventBus().Queue(contact);
     m_LastBroadPhasePairCount = stats.uniqueCandidatePairs;
     m_LastContactIterationCount = stats.iterations;
     m_LastContactSolveConverged = stats.converged;

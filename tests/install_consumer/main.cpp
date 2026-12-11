@@ -425,6 +425,77 @@ int main(int argc, char** argv) {
         world.Shutdown();
     }
 
+    // Installed contact events are queued until end-of-tick dispatch, carry
+    // ordered participants and geometry, and are deduplicated per pair/tick.
+    {
+        using namespace StonePotatoes::Physics;
+        StonePotatoes::ECS::World world;
+        world.GetSystemScheduler().RegisterSystem(
+            std::make_unique<Physics2DSystem>(StonePotatoes::Math::Vec2{}));
+        world.Initialize();
+
+        const auto first = world.CreateEntity();
+        world.AddComponent(first, Transform2D{{0.0f, 0.0f}});
+        world.AddComponent(first, RigidBody2D{});
+        world.AddComponent(first, BoxCollider2D{{0.5f, 0.5f}});
+        const auto second = world.CreateEntity();
+        world.AddComponent(second, Transform2D{{0.5f, 0.0f}});
+        world.AddComponent(second, RigidBody2D{});
+        world.AddComponent(second, BoxCollider2D{{0.5f, 0.5f}});
+
+        std::vector<PhysicsContactEvent> events;
+        bool callbackSawResolvedPositions = false;
+        world.GetEventBus().Subscribe<PhysicsContactEvent>(
+            [&](const PhysicsContactEvent& event) {
+                events.push_back(event);
+                const auto* firstTransform = world.GetComponent<Transform2D>(first);
+                const auto* secondTransform = world.GetComponent<Transform2D>(second);
+                callbackSawResolvedPositions = firstTransform && secondTransform &&
+                    secondTransform->position.x - firstTransform->position.x >= 0.999f;
+            });
+
+        world.Update(0.01f);
+        if (events.size() != 1 || events[0].first != first ||
+            events[0].second != second || events[0].swept ||
+            events[0].normal.x < 0.99f ||
+            !std::isfinite(events[0].point.x) ||
+            !std::isfinite(events[0].point.y) || !callbackSawResolvedPositions) {
+            return 65;
+        }
+        world.Shutdown();
+    }
+
+    // Swept impacts preserve their event kind through the same installed API.
+    {
+        using namespace StonePotatoes::Physics;
+        StonePotatoes::ECS::World world;
+        world.GetSystemScheduler().RegisterSystem(
+            std::make_unique<Physics2DSystem>(StonePotatoes::Math::Vec2{}));
+        world.Initialize();
+        const auto wall = world.CreateEntity();
+        world.AddComponent(wall, Transform2D{{5.0f, 0.0f}});
+        RigidBody2D wallBody;
+        wallBody.inverseMass = 0.0f;
+        world.AddComponent(wall, wallBody);
+        world.AddComponent(wall, BoxCollider2D{{0.5f, 2.0f}});
+        const auto moving = world.CreateEntity();
+        world.AddComponent(moving, Transform2D{{0.0f, 0.0f}});
+        RigidBody2D movingBody;
+        movingBody.velocity = {100.0f, 0.0f};
+        world.AddComponent(moving, movingBody);
+        world.AddComponent(moving, BoxCollider2D{{0.5f, 0.5f}});
+        std::vector<PhysicsContactEvent> events;
+        world.GetEventBus().Subscribe<PhysicsContactEvent>(
+            [&](const PhysicsContactEvent& event) { events.push_back(event); });
+        world.Update(0.1f);
+        if (events.size() != 1 || events[0].first != wall ||
+            events[0].second != moving || !events[0].swept ||
+            events[0].normal.x > -0.99f) {
+            return 66;
+        }
+        world.Shutdown();
+    }
+
     // Verify installed Physics collision behavior through its public headers:
     // swept AABB prevents a fast body from tunneling through a wall, and
     // Coulomb friction removes a low-speed tangential component at rest.
