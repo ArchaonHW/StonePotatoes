@@ -38,7 +38,8 @@ constexpr int kTermMonths = 4;
 constexpr int kGameMonths = 12;
 constexpr float kSupplyPerTroopPerMonth = 0.1f;
 constexpr float kSouthbankRiverDamageReduction = 0.15f;
-constexpr int kSaveFormatVersion = 3;
+constexpr float kNorthlandHighlandsDamageReduction = 0.15f;
+constexpr int kSaveFormatVersion = 4;
 constexpr std::size_t kMaxSaveCommands = 256;
 constexpr std::size_t kMaxSaveBytes = 64 * 1024;
 constexpr const char* kSavePath = "riverlands-save.txt";
@@ -56,10 +57,17 @@ enum class BattleStance {
     Defensive,
 };
 
+enum class BattleTerrain {
+    SouthbankRiverCrossing,
+    OpenPlains,
+    NorthlandHighlands,
+};
+
 enum class CommandType {
     Advance,
     SignPeacePact,
     DeclareWar,
+    SelectBattleTerrain,
 };
 
 struct DemoCommand {
@@ -67,6 +75,7 @@ struct DemoCommand {
     Order order = Order::Balanced;
     int leaderIndex = 0;
     BattleStance stance = BattleStance::Balanced;
+    BattleTerrain terrain = BattleTerrain::SouthbankRiverCrossing;
 };
 
 const char* BattleStanceName(BattleStance stance) {
@@ -76,6 +85,23 @@ const char* BattleStanceName(BattleStance stance) {
     case BattleStance::Defensive: return "Defensive";
     }
     return "Balanced";
+}
+
+const char* BattleTerrainName(BattleTerrain terrain) {
+    switch (terrain) {
+    case BattleTerrain::SouthbankRiverCrossing: return "Southbank river crossing";
+    case BattleTerrain::OpenPlains: return "Open plains";
+    case BattleTerrain::NorthlandHighlands: return "Northland highlands";
+    }
+    return "Southbank river crossing";
+}
+
+float BaseTerrainDamageReduction(BattleTerrain terrain, bool attacker) {
+    if (terrain == BattleTerrain::SouthbankRiverCrossing && !attacker)
+        return kSouthbankRiverDamageReduction;
+    if (terrain == BattleTerrain::NorthlandHighlands && attacker)
+        return kNorthlandHighlandsDamageReduction;
+    return 0.0f;
 }
 
 struct BattleStanceDecision {
@@ -139,10 +165,13 @@ struct CivilizationGame {
     bool atWar = false;
     bool battleResolved = false;
     bool battleOngoing = false;
+    BattleTerrain battleTerrain = BattleTerrain::SouthbankRiverCrossing;
     BattleStance battleStance = BattleStance::Balanced;
     BattleStance southBattleStance = BattleStance::Balanced;
     std::string southBattleStanceReason = "no engagement yet";
+    float northEffectiveTerrainReduction = 0.0f;
     float southEffectiveTerrainReduction = kSouthbankRiverDamageReduction;
+    BattleTerrain nextBattleTerrain = BattleTerrain::SouthbankRiverCrossing;
     float northCombatReadiness = 1.0f;
     float southCombatReadiness = 1.0f;
     float northBattleSupplyUpkeep = 0.0f;
@@ -248,8 +277,10 @@ struct CivilizationGame {
         engagement.defenderDamagePerUnit = 0.10f;
         engagement.attackerDurability = 4.0f;
         engagement.defenderDurability = 4.0f;
+        engagement.attackerTerrainDamageReduction =
+            BaseTerrainDamageReduction(battleTerrain, true);
         engagement.defenderTerrainDamageReduction =
-            kSouthbankRiverDamageReduction;
+            BaseTerrainDamageReduction(battleTerrain, false);
         const float attackerSupplyDemand = engagement.attackerUnits *
             kSupplyPerTroopPerMonth;
         const float defenderSupplyDemand = engagement.defenderUnits *
@@ -282,7 +313,8 @@ struct CivilizationGame {
             break;
         case BattleStance::Defensive:
             engagement.attackerDamagePerUnit *= 0.75f;
-            engagement.attackerTerrainDamageReduction = 0.25f;
+            engagement.attackerTerrainDamageReduction = std::min(
+                1.0f, engagement.attackerTerrainDamageReduction + 0.25f);
             break;
         }
         switch (southBattleStance) {
@@ -298,6 +330,8 @@ struct CivilizationGame {
                 1.0f, engagement.defenderTerrainDamageReduction + 0.25f);
             break;
         }
+        northEffectiveTerrainReduction =
+            engagement.attackerTerrainDamageReduction;
         southEffectiveTerrainReduction =
             engagement.defenderTerrainDamageReduction;
         const auto volley = Civ::Military::ResolveEngagement(engagement);
@@ -326,11 +360,17 @@ struct CivilizationGame {
               << northCombatReadiness << '/'
               << southCombatReadiness << "; battle rations "
               << northBattleSupplyUpkeep << '/' << southBattleSupplyUpkeep
-              << " queued for the next monthly Advance. Northland cover "
+              << " queued for the next monthly Advance. Terrain "
+              << BattleTerrainName(battleTerrain)
+              << "; Northland protection "
+              << BaseTerrainDamageReduction(battleTerrain, true) * 100.0f
+              << "% base / "
               << engagement.attackerTerrainDamageReduction * 100.0f
-              << "%; Southbank river terrain reduction "
-              << kSouthbankRiverDamageReduction * 100.0f << "% (effective "
-              << engagement.defenderTerrainDamageReduction * 100.0f << "%).";
+              << "% effective; Southbank "
+              << BaseTerrainDamageReduction(battleTerrain, false) * 100.0f
+              << "% base / "
+              << engagement.defenderTerrainDamageReduction * 100.0f
+              << "% effective.";
         events.push_back(event.str());
         if (openingBattle.survivingAttackers <= 0.0f ||
             openingBattle.survivingDefenders <= 0.0f) {
@@ -469,7 +509,11 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
     if (static_cast<int>(command.stance) <
             static_cast<int>(BattleStance::Balanced) ||
         static_cast<int>(command.stance) >
-            static_cast<int>(BattleStance::Defensive)) return false;
+            static_cast<int>(BattleStance::Defensive) ||
+        static_cast<int>(command.terrain) <
+            static_cast<int>(BattleTerrain::SouthbankRiverCrossing) ||
+        static_cast<int>(command.terrain) >
+            static_cast<int>(BattleTerrain::NorthlandHighlands)) return false;
     if (command.type == CommandType::SignPeacePact) {
         if (game.atWar) return false;
         const bool signedPact = game.treaties.Sign(
@@ -480,8 +524,14 @@ bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
         if (game.atWar || !game.treaties.CanDeclareWar(0, 1)) return false;
         game.atWar = true;
         game.battleStance = command.stance;
+        game.battleTerrain = command.terrain;
+        game.nextBattleTerrain = command.terrain;
         game.events.push_back("War declared against Southbank.");
         ResolveOpeningBattle(game);
+    } else if (command.type == CommandType::SelectBattleTerrain) {
+        game.nextBattleTerrain = command.terrain;
+        game.events.push_back(std::string("Next battlefield set to ") +
+                              BattleTerrainName(command.terrain) + ".");
     } else if (command.type == CommandType::Advance) {
         const int order = static_cast<int>(command.order);
         if (order < static_cast<int>(Order::Balanced) ||
@@ -615,8 +665,11 @@ std::string SerializeCommands(const std::vector<DemoCommand>& commands) {
                    << static_cast<int>(command.stance) << '\n';
         } else if (command.type == CommandType::SignPeacePact) {
             output << "P\n";
+        } else if (command.type == CommandType::DeclareWar) {
+            output << "W " << static_cast<int>(command.stance) << ' '
+                   << static_cast<int>(command.terrain) << '\n';
         } else {
-            output << "W " << static_cast<int>(command.stance) << '\n';
+            output << "T " << static_cast<int>(command.terrain) << '\n';
         }
     }
     return output.str();
@@ -651,7 +704,7 @@ bool DeserializeCommands(const std::string& text,
             int order = -1;
             int leader = -1;
             int stance = static_cast<int>(BattleStance::Balanced);
-            const bool validFieldCount = version == 3
+            const bool validFieldCount = version >= 3
                 ? fields.size() == 4
                 : version == 2 ? fields.size() == 3
                                : fields.size() == 3 || fields.size() == 4;
@@ -672,19 +725,46 @@ bool DeserializeCommands(const std::string& text,
         } else if (fields[0] == "P" && fields.size() == 1) {
             parsed.push_back({CommandType::SignPeacePact,
                               Order::Balanced, 0});
-        } else if (fields[0] == "W" && version >= 2 &&
-                   (version == 3 ? (fields.size() == 1 || fields.size() == 2)
-                                 : fields.size() == 1)) {
+        } else if (fields[0] == "W" &&
+                   ((version == 4 && fields.size() == 3) ||
+                    (version == 3 &&
+                     (fields.size() == 1 || fields.size() == 2)) ||
+                    (version == 2 && fields.size() == 1))) {
             int stance = static_cast<int>(BattleStance::Balanced);
+            int terrain = static_cast<int>(
+                BattleTerrain::SouthbankRiverCrossing);
             if (fields.size() == 2 &&
                 (!ParseInteger(fields[1], stance) ||
                  stance < static_cast<int>(BattleStance::Balanced) ||
                  stance > static_cast<int>(BattleStance::Defensive))) {
                 return false;
             }
+            if (version == 4 &&
+                (!ParseInteger(fields[1], stance) ||
+                 stance < static_cast<int>(BattleStance::Balanced) ||
+                 stance > static_cast<int>(BattleStance::Defensive) ||
+                 !ParseInteger(fields[2], terrain) ||
+                 terrain < static_cast<int>(
+                     BattleTerrain::SouthbankRiverCrossing) ||
+                 terrain > static_cast<int>(BattleTerrain::NorthlandHighlands))) {
+                return false;
+            }
             parsed.push_back({CommandType::DeclareWar,
                               Order::Balanced, 0,
-                              static_cast<BattleStance>(stance)});
+                              static_cast<BattleStance>(stance),
+                              static_cast<BattleTerrain>(terrain)});
+        } else if (fields[0] == "T" && version == 4 &&
+                   fields.size() == 2) {
+            int terrain = -1;
+            if (!ParseInteger(fields[1], terrain) ||
+                terrain < static_cast<int>(
+                    BattleTerrain::SouthbankRiverCrossing) ||
+                terrain > static_cast<int>(BattleTerrain::NorthlandHighlands)) {
+                return false;
+            }
+            parsed.push_back({CommandType::SelectBattleTerrain,
+                Order::Balanced, 0, BattleStance::Balanced,
+                static_cast<BattleTerrain>(terrain)});
         } else {
             return false;
         }
@@ -784,9 +864,12 @@ std::vector<std::string> DescribeGame(const CivilizationGame& game) {
           << game.politics.term.electionDue << ':'
           << game.treaties.ActiveTreaties().size() << ':' << game.atWar << ':'
           << game.battleResolved << ':' << game.battleOngoing << ':'
+          << static_cast<int>(game.battleTerrain) << ':'
+          << static_cast<int>(game.nextBattleTerrain) << ':'
           << static_cast<int>(game.battleStance) << ':'
           << static_cast<int>(game.southBattleStance) << ':'
           << game.southBattleStanceReason << ':'
+          << game.northEffectiveTerrainReduction << ':'
           << game.southEffectiveTerrainReduction;
     if (game.battleResolved) {
         final << ':' << game.openingBattle.attackerLosses << ':'
@@ -1073,8 +1156,11 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     const auto peacePactStatus = PeacePactSummary(game);
     ImGui::TextWrapped("%s", peacePactStatus.c_str());
     if (game.battleResolved) {
-        ImGui::TextWrapped("Battlefield: Southbank river crossing; terrain reduction %.0f%%, effective defender protection %.0f%% this round.",
-            kSouthbankRiverDamageReduction * 100.0f,
+        ImGui::TextWrapped("Current battlefield: %s; Northland protection %.0f%% base / %.0f%% effective, Southbank %.0f%% base / %.0f%% effective.",
+            BattleTerrainName(game.battleTerrain),
+            BaseTerrainDamageReduction(game.battleTerrain, true) * 100.0f,
+            game.northEffectiveTerrainReduction * 100.0f,
+            BaseTerrainDamageReduction(game.battleTerrain, false) * 100.0f,
             game.southEffectiveTerrainReduction * 100.0f);
         if (game.atWar) {
             ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f),
@@ -1114,6 +1200,16 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
                  IM_ARRAYSIZE(stances));
     stance = static_cast<BattleStance>(selectedStance);
     ImGui::TextWrapped("Aggressive: +25%% damage, +25%% incoming losses. Defensive: -25%% damage, -25%% incoming losses.");
+    static const char* terrainNames[] = {
+        "Southbank river crossing", "Open plains", "Northland highlands"};
+    int selectedTerrain = static_cast<int>(game.nextBattleTerrain);
+    if (ImGui::Combo("Next battlefield", &selectedTerrain, terrainNames,
+                     IM_ARRAYSIZE(terrainNames))) {
+        ApplyCommand(game, {CommandType::SelectBattleTerrain, Order::Balanced,
+            0, BattleStance::Balanced,
+            static_cast<BattleTerrain>(selectedTerrain)}, true);
+    }
+    ImGui::TextWrapped("River crossing favors Southbank (+15%% defense); highlands favor Northland (+15%%); plains are neutral.");
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished) {
@@ -1148,7 +1244,8 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
         game.treaties.CanDeclareWar(0, 1)) {
         if (ImGui::Button("Declare war on Southbank")) {
             ApplyCommand(game,
-                {CommandType::DeclareWar, Order::Balanced, 0, stance}, true);
+                {CommandType::DeclareWar, Order::Balanced, 0, stance,
+                 game.nextBattleTerrain}, true);
         }
     } else if (!game.atWar && !game.treaties.CanDeclareWar(0, 1)) {
         ImGui::TextDisabled("The active non-aggression pact blocks war.");
