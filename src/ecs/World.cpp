@@ -178,8 +178,8 @@ bool World::SaveToFile(const char* path) const {
     });
 
     if (!valid) return false;
-    if (!IO::FileSystem::WriteBinaryFile(path, bytes.data(), bytes.size())) {
-        STONEPOTATOES_LOG_ERROR("World: cannot write save file %s", path);
+    if (!IO::FileSystem::WriteBinaryFileAtomic(path, bytes.data(), bytes.size())) {
+        STONEPOTATOES_LOG_ERROR("World: cannot atomically replace save file %s", path);
         return false;
     }
 

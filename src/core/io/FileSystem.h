@@ -64,6 +64,10 @@ public:
     static bool ReadBinaryFile(const char* path, std::vector<uint8_t>& outData);
     static bool WriteTextFile(const char* path, const std::string& contents);
     static bool WriteBinaryFile(const char* path, const void* data, size_t size);
+    // Writes beside the destination, flushes the completed temporary file,
+    // then atomically replaces the destination on the same filesystem.
+    static bool WriteBinaryFileAtomic(const char* path, const void* data,
+                                      size_t size);
 
     // Directories / 目錄
     static bool CreateDirectories(const char* path);

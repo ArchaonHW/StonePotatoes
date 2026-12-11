@@ -26,5 +26,11 @@ entity count, entity validity, or component values.
 Version 1 payloads are ABI-specific: raw component bytes do not provide
 cross-compiler, cross-architecture, or schema migration guarantees. Keep
 component layouts stable for existing saves or introduce a new format version
-with explicit field encodings and migration code before changing them. A failed
-write may leave a partial file; atomic replacement is not yet provided.
+with explicit field encodings and migration code before changing them. Saving
+now writes a unique temporary file beside the destination, flushes and closes
+it, then atomically replaces the destination on the same filesystem. If
+serialization, writing, flushing, closing, or replacement fails, the previous
+destination is left in place and the temporary file is removed where possible.
+This prevents readers from observing a partially written save; it does not
+guarantee recovery from filesystem or device failure, nor does it change the
+ABI-specific payload limitations above.
