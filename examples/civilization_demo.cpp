@@ -1589,14 +1589,35 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
             ImGui::TextDisabled("No battle forecast: both sides need troops.");
         } else {
             ImGui::TextWrapped("Opening volley estimate for this battlefield, weather, supplies, and stance:");
+            ImGui::TextWrapped("Casualties; parentheses show change versus Balanced (positive means more losses).");
+            ImGui::TextWrapped("Exchange = Southbank loss share minus Northland loss share; positive favors Northland.");
+            std::size_t bestExchangeIndex = 0;
+            float bestExchangeEdge =
+                forecasts[0].southbankLosses / southTroops -
+                forecasts[0].northlandLosses / northTroops;
+            for (std::size_t i = 1; i < 3; ++i) {
+                const float exchangeEdge =
+                    forecasts[i].southbankLosses / southTroops -
+                    forecasts[i].northlandLosses / northTroops;
+                if (exchangeEdge > bestExchangeEdge) {
+                    bestExchangeEdge = exchangeEdge;
+                    bestExchangeIndex = i;
+                }
+            }
             for (std::size_t i = 0; i < 3; ++i) {
                 const auto& forecast = forecasts[i];
                 ImGui::BulletText(
-                    "%s: Northland -%.1f, Southbank -%.1f; AI %s (%s)%s",
+                    "%s: Northland %.1f (%+.1f), Southbank %.1f (%+.1f); exchange %+.1f pp; AI %s (%s)%s%s",
                     BattleFormationName(forecast.formation),
-                    forecast.northlandLosses, forecast.southbankLosses,
+                    forecast.northlandLosses,
+                    forecast.northlandLosses - forecasts[0].northlandLosses,
+                    forecast.southbankLosses,
+                    forecast.southbankLosses - forecasts[0].southbankLosses,
+                    (forecast.southbankLosses / southTroops -
+                     forecast.northlandLosses / northTroops) * 100.0f,
                     SouthbankTacticName(forecast.southbankTactic),
                     forecast.southbankTacticReason.c_str(),
+                    i == bestExchangeIndex ? " [best relative exchange]" : "",
                     forecast.formation == game.nextBattleFormation
                         ? " (selected)" : "");
             }

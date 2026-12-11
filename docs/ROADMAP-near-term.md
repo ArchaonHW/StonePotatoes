@@ -31,6 +31,7 @@
 | 文明 demo 可選兵種編成（Issue #182） | `examples/civilization_demo.cpp` | 開戰前可選 Balanced 75/25、Vanguard 55/45、Infantry Line 90/10 步兵／斥候比例；選擇寫入 v5 action log，v1-v4 載入預設 Balanced；開戰後編成鎖定，AI 的步兵／弓手組成維持固定 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | Southbank AI 適應兵種編成（Issue #184） | `examples/civilization_demo.cpp` | 開戰時依玩家編成選 Balanced 80/20、Archer Screen 65/35 或 Infantry Line 90/10 步兵／弓手比例；由已記錄的玩家選擇確定性推導，總兵力守恆、戰報及 UI 顯示回應與原因；不改存檔格式 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | 文明 demo 開戰前編成預覽（Issue #186） | `examples/civilization_demo.cpp` | 對三種編成各用遊戲狀態副本模擬首輪，套用當前戰場／天候／供應／姿態及 AI 反制，並排顯示雙方傷亡；不修改正式狀態、action log 或存檔格式 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
+| 文明 demo 編成傷亡差比較（Issue #188） | `examples/civilization_demo.cpp` | 三種編成顯示雙方首輪傷亡及相對 Balanced 的差值，另以 Southbank 傷亡率減 Northland 傷亡率呈現交換比並標出最高者；沿用開戰前狀態副本預覽，不修改戰鬥規則、正式狀態、action log 或存檔格式 | `civilization_demo_smoke`、`civilization_demo_loss_smoke` |
 | self_developing_agent | `tools/self_developing_agent/` | 實驗性獨立開發工具；不連結至遊戲執行檔 | CMake target `StonePotatoesSelfDevelopingAgent` |
 | web3-agent（Java 25） | `web3-agent/` | 可運作；EIP-1559、合約、P2P、LLM | `mvn test`（離線）+ 可選 Anvil/LLM 整合測試 |
 | web3-ide（Spring Boot 3.5 / Cloud 2025.0 + Vue） | `web3-ide/` | 可建置；agent-service 可啟動，其他服務為骨架 | agent-service 冒煙測試 + 密碼 fail-fast 檢查 |
