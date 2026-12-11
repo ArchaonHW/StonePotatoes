@@ -139,7 +139,10 @@ bool RunSmoke() {
         std::fabs(player->x + 8.0f) < 0.001f;
     runtime.Stop();
     if (!reachedGoal || !restartWorked || !sceneView->exited) {
-        std::fprintf(stderr, "game slice smoke did not complete or restart the collectible loop\n");
+        std::fprintf(stderr,
+            "game slice smoke failed: goal=%d restart=%d exit=%d collected=%d/%d crystals=%d player_x=%.3f\n",
+            reachedGoal, restartWorked, sceneView->exited, progress->collected,
+            progress->total, availableCrystals, player ? player->x : 0.0f);
         return false;
     }
     std::printf("game_slice_smoke collected=%d/%d restart=ok scene_exit=ok\n",
