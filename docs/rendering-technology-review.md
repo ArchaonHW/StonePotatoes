@@ -57,6 +57,18 @@ instanced path and compare the same workload before and after. Add indirect mult
 texture arrays, or KTX2/Basis Universal only if profiling shows the first
 instanced path is insufficient.
 
+### 3D next: measure retained mesh submission
+
+Issue #218 adds `StonePotatoesIndexedMeshSubmissionBenchmark`, which alternates
+the same indexed geometry and transforms through immediate and renderer-owned
+retained mesh APIs. It reports per-mode CPU submission and frame p50/p95, plus
+the estimated geometry payload accepted by the API. Run it on the same machine,
+backend, instance count, and window configuration when comparing revisions.
+Frame time includes presentation/vsync; these values are diagnostic and are
+not CI performance thresholds. Both modes issue one logical indexed draw per
+instance, so consider draw batching only if the benchmark shows material CPU
+submission cost at representative scene sizes.
+
 ### Deferred options
 
 | Technology | Potential value | Why it is deferred |
