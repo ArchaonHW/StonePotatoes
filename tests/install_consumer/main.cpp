@@ -71,6 +71,65 @@ public:
     int updateCount = 0;
 };
 
+struct ConsumerPlayer {
+    float x = -8.0f;
+};
+
+struct ConsumerCrystal {
+    float x = 0.0f;
+    bool collected = false;
+};
+
+struct ConsumerGameInput {
+    float x = 0.0f;
+};
+
+struct ConsumerGameProgress {
+    int collected = 0;
+};
+
+class CollectibleConsumerScene final : public StonePotatoes::Game::Scene {
+public:
+    using World = StonePotatoes::ECS::World;
+    using Entity = StonePotatoes::ECS::Entity;
+
+    void OnEnter(World& world) override {
+        world.RegisterComponent<ConsumerPlayer>("ConsumerPlayer");
+        world.RegisterComponent<ConsumerCrystal>("ConsumerCrystal");
+        world.GetResourceManager().Insert<ConsumerGameInput>();
+        world.GetResourceManager().Insert<ConsumerGameProgress>();
+        player = world.CreateEntity();
+        world.AddComponent(player, ConsumerPlayer{});
+        constexpr float crystalPositions[] = {-5.0f, 0.0f, 5.0f};
+        for (const float x : crystalPositions) {
+            const Entity crystal = world.CreateEntity();
+            world.AddComponent(crystal, ConsumerCrystal{x, false});
+        }
+        entered = true;
+    }
+
+    void Update(World& world, float deltaTime) override {
+        const auto* input = world.GetResourceManager().Get<ConsumerGameInput>();
+        auto* progress = world.GetResourceManager().Get<ConsumerGameProgress>();
+        auto* playerState = world.GetComponent<ConsumerPlayer>(player);
+        if (!input || !progress || !playerState) return;
+        playerState->x += input->x * 5.0f * deltaTime;
+        world.ForEach<ConsumerCrystal>([&](Entity, ConsumerCrystal& crystal) {
+            if (!crystal.collected &&
+                std::fabs(playerState->x - crystal.x) <= 0.7f) {
+                crystal.collected = true;
+                ++progress->collected;
+            }
+        });
+    }
+
+    void OnExit(World&) override { exited = true; }
+
+    Entity player;
+    bool entered = false;
+    bool exited = false;
+};
+
 class TransitionScene final : public StonePotatoes::Game::Scene {
 public:
     TransitionScene(int sceneId, std::vector<std::string>& events)
@@ -134,6 +193,36 @@ int main(int argc, char** argv) {
         }
         runtime.Stop();
         if (runtime.IsRunning()) return 43;
+    }
+
+    // Installed-package gameplay acceptance: scripted input drives an actual
+    // scene through the public fixed-step Runtime until all pickups are found.
+    {
+        StonePotatoes::API::Runtime runtime;
+        auto scene = std::make_unique<CollectibleConsumerScene>();
+        auto* sceneView = scene.get();
+        if (!runtime.SetFixedStep(0.1f, 4) ||
+            !runtime.SetScene(std::move(scene)) || !runtime.Start() ||
+            !sceneView->entered) {
+            return 51;
+        }
+        auto* input = runtime.GetWorld().GetResourceManager()
+            .Get<ConsumerGameInput>();
+        auto* progress = runtime.GetWorld().GetResourceManager()
+            .Get<ConsumerGameProgress>();
+        if (!input || !progress) return 52;
+        input->x = 1.0f;
+        for (int pickup = 0; pickup < 3; ++pickup) {
+            for (int frame = 0; frame < 10; ++frame) runtime.Update(0.1f);
+        }
+        const auto* player = runtime.GetWorld().GetComponent<ConsumerPlayer>(
+            sceneView->player);
+        if (!player || progress->collected != 3 ||
+            std::fabs(player->x - 7.0f) > 0.001f) {
+            return 53;
+        }
+        runtime.Stop();
+        if (!sceneView->exited) return 54;
     }
 
     // Exercise the installed Core target's public PluginManager API.
