@@ -9,8 +9,10 @@ with a CPU-only OpenGL fallback. Its 2D path has atlas-backed sprites, stable
 layer ordering, and animation. 3D includes a CPU-projected triangle path, an
 opt-in flat metallic-roughness PBR slice, and an optional Vulkan indexed opaque
 mesh pass with per-swapchain depth attachments and per-pixel Cook-Torrance
-metallic-roughness lighting. CPU-only builds retain the flat triangle fallback.
-2D sprite batching remains a follow-up opportunity.
+metallic-roughness lighting. Indexed draw calls accept affine model transforms;
+PBR vertex normals use the inverse-transpose transform. CPU-only builds retain
+the transformed flat triangle fallback. 2D sprite batching remains a follow-up
+opportunity.
 
 ## Decision proposal
 

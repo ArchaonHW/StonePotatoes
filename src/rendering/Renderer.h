@@ -87,12 +87,24 @@ public:
     void DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
                            std::span<const std::uint32_t> indices,
                            const glm::vec3& color);
+    // Vertices are local-space; the optional overload applies an affine model
+    // transform before drawing. Singular/non-finite transforms are ignored.
+    void DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
+                           std::span<const std::uint32_t> indices,
+                           const glm::vec3& color,
+                           const glm::mat4& modelTransform);
     // Per-pixel opaque metallic-roughness mesh shading on Vulkan. CPU-only
     // builds route triangles through the existing flat PBR reference path.
     void DrawIndexedPbrMesh3D(std::span<const glm::vec3> vertices,
                               std::span<const glm::vec3> normals,
                               std::span<const std::uint32_t> indices,
                               const PBRMaterial& material);
+    // Normals are transformed with the inverse-transpose model basis.
+    void DrawIndexedPbrMesh3D(std::span<const glm::vec3> vertices,
+                              std::span<const glm::vec3> normals,
+                              std::span<const std::uint32_t> indices,
+                              const PBRMaterial& material,
+                              const glm::mat4& modelTransform);
 
     // Immediate-mode ImGui API | ImGui 即時模式 API
     void BeginImGui();
