@@ -82,6 +82,7 @@ struct ConsumerCrystal {
 struct ConsumerCrate {};
 struct ConsumerPressureSwitch {};
 struct ConsumerGate {};
+struct ConsumerExit {};
 
 struct ConsumerGameInput {
     float x = 0.0f;
@@ -89,6 +90,7 @@ struct ConsumerGameInput {
 
 struct ConsumerGameProgress {
     int collected = 0;
+    bool won = false;
 };
 
 class CollectibleConsumerScene final : public StonePotatoes::Game::Scene {
@@ -102,6 +104,7 @@ public:
         world.RegisterComponent<ConsumerCrate>("ConsumerCrate");
         world.RegisterComponent<ConsumerPressureSwitch>("ConsumerPressureSwitch");
         world.RegisterComponent<ConsumerGate>("ConsumerGate");
+        world.RegisterComponent<ConsumerExit>("ConsumerExit");
         world.GetResourceManager().Insert<ConsumerGameInput>();
         world.GetResourceManager().Insert<ConsumerGameProgress>();
         player = world.CreateEntity();
@@ -123,7 +126,10 @@ public:
         AddStaticCollider(world, pressureSwitch, {{3.0f, 3.0f}}, {{0.6f, 0.6f}});
         gate = world.CreateEntity();
         world.AddComponent(gate, ConsumerGate{});
-        AddStaticCollider(world, gate, {{6.0f, 3.0f}}, {{0.25f, 1.2f}});
+        AddStaticCollider(world, gate, {{6.0f, 0.0f}}, {{0.25f, 8.0f}});
+        exit = world.CreateEntity();
+        world.AddComponent(exit, ConsumerExit{});
+        world.AddComponent(exit, StonePotatoes::Physics::Transform2D{{8.0f, 3.0f}});
         constexpr float crystalPositions[] = {-5.0f, 0.0f, 5.0f};
         for (const float x : crystalPositions) {
             const Entity crystal = world.CreateEntity();
@@ -167,6 +173,16 @@ public:
                 ++progress->collected;
             }
         });
+        if (progress->collected == 3 && switchActivated) {
+            const auto* portal = world.GetComponent<
+                StonePotatoes::Physics::Transform2D>(exit);
+            if (portal) {
+                const float dx = transform->position.x - portal->position.x;
+                const float dy = transform->position.y - portal->position.y;
+                progress->won = dx * dx + dy * dy <= 0.49f;
+            }
+        }
+        if (progress->won) body->velocity = {};
     }
 
     void OnExit(World& world) override {
@@ -180,6 +196,7 @@ public:
     Entity crate;
     Entity pressureSwitch;
     Entity gate;
+    Entity exit;
     StonePotatoes::ECS::EventBus::HandlerID contactHandler = 0;
     bool switchActivated = false;
     bool entered = false;
@@ -299,14 +316,10 @@ int main(int argc, char** argv) {
         }
         const auto* player = runtime.GetWorld().GetComponent<
             StonePotatoes::Physics::Transform2D>(sceneView->player);
-        if (!player || progress->collected != 3 ||
-            std::fabs(player->position.x - 7.0f) > 0.001f) {
+        if (!player || progress->collected != 3 || progress->won ||
+            player->position.x < 5.2f || player->position.x > 5.5f) {
             return 53;
         }
-        input->x = 1.0f;
-        for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
-        if (player->position.x > 9.56f || player->position.x < 9.0f)
-            return 55;
         auto* playerBody = runtime.GetWorld().GetComponent<
             StonePotatoes::Physics::RigidBody2D>(sceneView->player);
         auto* playerTransform = runtime.GetWorld().GetComponent<
@@ -325,6 +338,18 @@ int main(int argc, char** argv) {
         if (!crateAfter || crateAfter->position.x <= 0.5f ||
             !sceneView->switchActivated || !gateAfter ||
             gateAfter->position.y <= 10.0f) return 57;
+        playerBody->velocity = {};
+        playerTransform->position = {8.0f, 3.0f};
+        input->x = 0.0f;
+        runtime.Update(0.1f);
+        if (!progress->won) return 58;
+        playerBody->velocity = {};
+        progress->won = false;
+        playerTransform->position = {-8.0f, 0.0f};
+        input->x = 1.0f;
+        for (int frame = 0; frame < 100; ++frame) runtime.Update(0.1f);
+        if (player->position.x > 9.56f || player->position.x < 9.0f)
+            return 55;
         runtime.Stop();
         if (!sceneView->exited) return 54;
     }
