@@ -8,6 +8,14 @@ target_include_directories(StonePotatoesSpriteSubmissionBenchmark
 target_link_libraries(StonePotatoesSpriteSubmissionBenchmark
     PRIVATE StonePotatoesPlatform StonePotatoesRendering glfw imgui)
 
+# Alternating benchmark for immediate versus retained indexed mesh submission.
+add_executable(StonePotatoesIndexedMeshSubmissionBenchmark
+    indexed_mesh_submission_benchmark.cpp)
+target_include_directories(StonePotatoesIndexedMeshSubmissionBenchmark
+    PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(StonePotatoesIndexedMeshSubmissionBenchmark
+    PRIVATE StonePotatoesPlatform StonePotatoesRendering glfw imgui)
+
 # World visualization demo | 世界可視化 demo
 add_executable(StonePotatoesVisDemo visualization_demo.cpp)
 target_include_directories(StonePotatoesVisDemo PRIVATE ${CMAKE_SOURCE_DIR}/src)
