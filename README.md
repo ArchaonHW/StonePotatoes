@@ -73,7 +73,7 @@ The repository contains working engine foundations and independently testable fe
 | Area | Current capability | Completion boundary |
 |---|---|---|
 | Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations include a small playable Runtime/Scene sample; shipped content and broader integration remain |
-| Rendering and physics | Vulkan/ImGui 2D, CPU-projected triangle/PBR slices, optional depth-tested Vulkan indexed meshes with per-pixel metallic-roughness shading, fixed-tick 2D contacts/events and swept CCD | The 2D gameplay sample joins rendering, keyboard input, Runtime/Scene updates, Physics2D rigid-body movement, static boundaries, pickups, and a crate/switch/gate/exit objective; textured/skinned 3D assets and broader physics remain |
+| Rendering and physics | Vulkan/ImGui atlas sprites; CPU triangle fallback; optional depth-tested Vulkan indexed/PBR meshes with affine instances, retained GPU geometry, and deferred buffer reclamation; indexed-mesh and sprite submission benchmarks; fixed-tick 2D contacts/events and swept CCD | Benchmarks report submission/frame timing but do not establish a speedup until run on a target machine; textured/skinned 3D assets, sprite instancing, and broader physics remain |
 | AI and world | NPC behavior slice, CPU/Vulkan compute backends, procedural world streaming | Full agent memory/planning and large-scale world simulation remain |
 | Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | The scoped child goals and deterministic 12-month installed consumer scenario for [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) are complete; a standalone 2D turn-based scenario demo is available as `StonePotatoesCivilizationDemo`; broader game-level integration remains |
 | Networking and editor | Installable lockstep core and basic entity hierarchy/identity inspector | Transport/recovery and a full editor workflow remain |
@@ -888,6 +888,14 @@ the ImGui draw-data vertex/index/command counts for a shared atlas. Frame timing
 includes presentation and may be capped by vsync; compare runs on the same
 machine and display settings before drawing performance conclusions.
 
+Build `StonePotatoesIndexedMeshSubmissionBenchmark` and run it with
+`--instances=500 --frames=120` to alternate immediate and retained indexed
+mesh submission using the same geometry and transforms. It reports CPU
+submission/frame p50/p95, logical draws, API geometry payload, and estimated
+Vulkan geometry upload sizes. Frame time includes presentation/vsync. Compare
+on the same machine, backend, instance count, and display settings; the
+benchmark does not claim a speedup without collected timings.
+
 引擎目前已有 2D atlas 精靈路徑、CPU 投影三角面及 Vulkan indexed mesh 路徑。三角面提供平面 Cook-Torrance
 PBR；Vulkan indexed mesh 提供使用頂點法線的 per-pixel metallic-roughness 光照。2D 接受 RGBA8 atlas，
 支援標準化 UV、旋轉、tint 與 layer 排序，並由 Vulkan 與 CPU-only OpenGL
@@ -904,6 +912,12 @@ mesh 使用 depth attachment 正確處理重疊幾何，並接受 affine model t
 `--sprites=1000 --frames=180` 量測共用 atlas 的 queue 提交時間、frame 時間及
 ImGui draw data 頂點／索引／command 數。Frame 時間包含呈現，可能受 vsync 限制；
 比較時應固定機器與顯示設定，不應把單次結果當成效能保證。
+
+建置 `StonePotatoesIndexedMeshSubmissionBenchmark` 後，可用
+`--instances=500 --frames=120` 交替比較即時與持久 indexed mesh 提交；兩種模式
+使用相同幾何與 transform，輸出 CPU 提交／frame 時間 p50/p95、logical draw 數、
+API 幾何資料量及 Vulkan 幾何上傳量估算。Frame 時間包含呈現與 vsync；比較時應
+固定機器、backend、實例數與顯示設定。取得實測數據前不宣稱效能提升。
 
 - Image-based lighting and textured PBR
   基於影像光照與紋理 PBR
