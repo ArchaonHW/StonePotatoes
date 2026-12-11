@@ -500,8 +500,11 @@ war, choose Balanced (75% infantry), Vanguard (55% infantry), or Infantry Line
 Group losses persist between monthly advances and are reflected in the army
 totals, event log, preview, and replay. Before declaring war, the demo previews
 the first-volley casualties and Southbank response for all three formations
-using the selected terrain, current month weather, supplies, and stance; the
-preview runs on a copy and leaves the campaign untouched. Save format v5 records
+using the selected terrain, current month weather, supplies, and stance. It also
+shows each side's casualty change versus Balanced and the relative loss-share
+exchange (Southbank loss share minus Northland loss share); the highest exchange
+favors Northland. The preview runs on a copy and leaves the campaign untouched.
+Save format v5 records
 formation selection; v1-v4 action logs remain loadable and default to Balanced.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
