@@ -463,10 +463,14 @@ forces survive. Choose a balanced, aggressive, or defensive stance for the
 Northland force; aggressive exchanges damage for higher losses, while defense
 reduces both outgoing damage and incoming losses. Monthly projections include
 the selected stance. The demo reports cumulative losses, remaining forces, and
-whether the engagement continues. Each volley queues one-time casualty events
+whether the engagement continues. Southbank chooses its stance deterministically:
+defensive below 75% supply readiness or when outnumbered by more than 25%,
+aggressive with full readiness and at least a 15% force advantage, balanced
+otherwise. The battle log shows the choice and reason; replay recomputes it, so
+save format v3 does not change. Each volley queues one-time casualty events
 that are deducted from military logistics stocks on the next Advance alongside
 recruitment and attrition. Replaying the seed and command log rebuilds the same
-battle state; unit classes, reinforcements, tactical choices, and multiple
+battle state; unit classes, reinforcements, tactical movement, and multiple
 fronts are not modeled. The panel shows current military supply reserves. Each
 battle volley costs one monthly ration per surviving battlefield troop, queued
 for the next Advance; the reserve-to-demand ratio scales combat morale from
