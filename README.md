@@ -490,6 +490,11 @@ demand and scales combat effectiveness from 50% to
 decision gives low readiness and a major force disadvantage priority, then
 chooses defense when terrain/weather protection differs by at least 20 points;
 the report records the deciding reason.
+Battle rounds use the initiative-group resolver: Northland fields infantry and
+fast scouts, while Southbank fields infantry and higher-damage archers. Initiative
+sets action order; weaker groups are targeted first. Group losses persist between
+monthly advances and are reflected in the army totals, event log, preview, and
+replay.
 Save format v4 records battlefield selection; v1/v2/v3 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
