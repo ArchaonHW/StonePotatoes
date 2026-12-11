@@ -43,7 +43,11 @@ The next 2D scaling slice should retain the current atlas and public sprite API,
 but upload per-sprite transform, UV rectangle, tint, and layer data as instance
 records. Draw a shared indexed quad for each compatible batch and use instanced
 draws; preserve stable layer order and keep the current OpenGL fallback.
-Establish a sprite-count/frame-time baseline first. Add indirect multi-draw,
+Issue #210 adds `StonePotatoesSpriteSubmissionBenchmark` to report configurable
+sprite counts, ImGui vertex/index/command counts, queue submission time, and
+frame timing. Frame timing includes presentation/vsync and is intended for
+same-machine comparisons, not CI thresholds. Use this baseline to justify an
+instanced path and compare the same workload before and after. Add indirect multi-draw,
 texture arrays, or KTX2/Basis Universal only if profiling shows the first
 instanced path is insufficient.
 

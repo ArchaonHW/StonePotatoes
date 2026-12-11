@@ -1,13 +1,12 @@
-# Examples - NOT IMPLEMENTED YET
-# TODO: Implement in Phase 1
-# add_subdirectory(hello_world)
-# add_subdirectory(basic_rendering)
-# add_subdirectory(physics_demo)
-# add_subdirectory(ai_demo)
-# add_subdirectory(world_demo)
-# add_subdirectory(civilization_demo)
-# add_subdirectory(multiplayer_demo)
-# add_subdirectory(full_game)
+# Built examples are small focused demonstrations and are not complete games.
+
+# Interactive renderer benchmark for recording 2D atlas sprite submission data.
+add_executable(StonePotatoesSpriteSubmissionBenchmark
+    sprite_submission_benchmark.cpp)
+target_include_directories(StonePotatoesSpriteSubmissionBenchmark
+    PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(StonePotatoesSpriteSubmissionBenchmark
+    PRIVATE StonePotatoesPlatform StonePotatoesRendering glfw imgui)
 
 # World visualization demo | 世界可視化 demo
 add_executable(StonePotatoesVisDemo visualization_demo.cpp)
