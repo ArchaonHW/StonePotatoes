@@ -42,6 +42,8 @@ public:
         const std::function<void(VkCommandBuffer)>& recordDrawCommands);
     GLFWwindow* GetWindow() const;
     VkRenderPass GetRenderPass() const;
+    VkFormat GetDepthFormat() const;
+    VkExtent2D GetExtent() const;
     uint32_t GetMinImageCount() const;
     uint32_t GetImageCount() const;
     std::uint64_t GetSwapchainGeneration() const;

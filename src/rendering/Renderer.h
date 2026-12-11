@@ -82,6 +82,11 @@ public:
     void DrawPbrTriangle3D(const glm::vec3& a, const glm::vec3& b,
                            const glm::vec3& c,
                            const PBRMaterial& material);
+    // Opaque Vulkan indexed mesh submission. Indices must form triangles;
+    // CPU-only builds submit equivalent triangles through the existing fallback.
+    void DrawIndexedMesh3D(std::span<const glm::vec3> vertices,
+                           std::span<const std::uint32_t> indices,
+                           const glm::vec3& color);
 
     // Immediate-mode ImGui API | ImGui 即時模式 API
     void BeginImGui();

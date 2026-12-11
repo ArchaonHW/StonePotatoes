@@ -23,6 +23,36 @@ target_link_libraries(StonePotatoesRendering PUBLIC
     imgui
 )
 if(Vulkan_FOUND)
+    if(Vulkan_GLSLC_EXECUTABLE)
+        set(SP_RENDERING_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders")
+        set(_sp_mesh_shader_outputs)
+        foreach(_sp_mesh_stage IN ITEMS vert frag)
+            set(_sp_mesh_source
+                "${CMAKE_CURRENT_SOURCE_DIR}/shaders/indexed_mesh.${_sp_mesh_stage}")
+            set(_sp_mesh_output
+                "${SP_RENDERING_SHADER_DIR}/indexed_mesh.${_sp_mesh_stage}.spv")
+            add_custom_command(
+                OUTPUT "${_sp_mesh_output}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "${SP_RENDERING_SHADER_DIR}"
+                COMMAND ${Vulkan_GLSLC_EXECUTABLE} -O "${_sp_mesh_source}"
+                    -o "${_sp_mesh_output}"
+                DEPENDS "${_sp_mesh_source}"
+                COMMENT "glslc indexed_mesh.${_sp_mesh_stage}"
+                VERBATIM
+            )
+            list(APPEND _sp_mesh_shader_outputs "${_sp_mesh_output}")
+        endforeach()
+        add_custom_target(StonePotatoesRenderingShaders
+            DEPENDS ${_sp_mesh_shader_outputs})
+        add_dependencies(StonePotatoesRendering StonePotatoesRenderingShaders)
+        target_compile_definitions(StonePotatoesRendering PRIVATE
+            SP_RENDERING_MESH_SHADERS=1
+            SP_RENDERING_SHADER_DIR="${SP_RENDERING_SHADER_DIR}")
+    else()
+        message(STATUS
+            "glslc not found — Vulkan indexed meshes use the CPU triangle fallback")
+    endif()
     add_executable(StonePotatoesVulkanPresentationSmoke
         ${PROJECT_SOURCE_DIR}/examples/vulkan_presentation_smoke.cpp)
     target_link_libraries(StonePotatoesVulkanPresentationSmoke

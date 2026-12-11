@@ -21,10 +21,14 @@ struct VulkanPresentationSmoke::Impl {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
+    VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
     uint32_t minImageCount = 0;
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
+    std::vector<VkImage> depthImages;
+    std::vector<VkDeviceMemory> depthMemories;
+    std::vector<VkImageView> depthViews;
     VkRenderPass renderPass = VK_NULL_HANDLE;
     std::vector<VkFramebuffer> framebuffers;
     VkCommandPool commandPool = VK_NULL_HANDLE;
@@ -156,30 +160,114 @@ struct VulkanPresentationSmoke::Impl {
             views.push_back(view);
         }
 
-        VkAttachmentDescription attachment{};
-        attachment.format = format;
-        attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        constexpr std::array<VkFormat, 3> depthCandidates{
+            VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT,
+            VK_FORMAT_D16_UNORM};
+        VkFormatProperties depthProperties{};
+        for (VkFormat candidate : depthCandidates) {
+            vkGetPhysicalDeviceFormatProperties(physical, candidate,
+                                                 &depthProperties);
+            if (depthProperties.optimalTilingFeatures &
+                VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
+                depthFormat = candidate;
+                break;
+            }
+        }
+        if (depthFormat == VK_FORMAT_UNDEFINED)
+            return Fail("no supported Vulkan depth attachment format");
+
+        VkPhysicalDeviceMemoryProperties memoryProperties{};
+        vkGetPhysicalDeviceMemoryProperties(physical, &memoryProperties);
+        for (std::size_t i = 0; i < images.size(); ++i) {
+            VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            imageInfo.imageType = VK_IMAGE_TYPE_2D;
+            imageInfo.format = depthFormat;
+            imageInfo.extent = {extent.width, extent.height, 1};
+            imageInfo.mipLevels = 1;
+            imageInfo.arrayLayers = 1;
+            imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+            imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+            imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+            imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            VkImage depthImage = VK_NULL_HANDLE;
+            if (vkCreateImage(device, &imageInfo, nullptr, &depthImage) != VK_SUCCESS)
+                return Fail("vkCreateImage failed for depth attachment");
+            depthImages.push_back(depthImage);
+            VkMemoryRequirements requirements{};
+            vkGetImageMemoryRequirements(device, depthImage, &requirements);
+            uint32_t memoryType = UINT32_MAX;
+            for (uint32_t type = 0; type < memoryProperties.memoryTypeCount; ++type) {
+                if ((requirements.memoryTypeBits & (1u << type)) &&
+                    (memoryProperties.memoryTypes[type].propertyFlags &
+                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+                    memoryType = type;
+                    break;
+                }
+            }
+            if (memoryType == UINT32_MAX)
+                return Fail("no device-local memory for depth attachment");
+            VkMemoryAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            allocateInfo.allocationSize = requirements.size;
+            allocateInfo.memoryTypeIndex = memoryType;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            if (vkAllocateMemory(device, &allocateInfo, nullptr, &memory) != VK_SUCCESS)
+                return Fail("vkAllocateMemory failed for depth attachment");
+            depthMemories.push_back(memory);
+            if (vkBindImageMemory(device, depthImage, memory, 0) != VK_SUCCESS)
+                return Fail("vkBindImageMemory failed for depth attachment");
+            VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+            viewInfo.image = depthImage;
+            viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            viewInfo.format = depthFormat;
+            viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            if (depthFormat == VK_FORMAT_D24_UNORM_S8_UINT)
+                viewInfo.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+            viewInfo.subresourceRange.levelCount = 1;
+            viewInfo.subresourceRange.layerCount = 1;
+            VkImageView depthView = VK_NULL_HANDLE;
+            if (vkCreateImageView(device, &viewInfo, nullptr, &depthView) != VK_SUCCESS)
+                return Fail("vkCreateImageView failed for depth attachment");
+            depthViews.push_back(depthView);
+        }
+
+        std::array<VkAttachmentDescription, 2> attachments{};
+        attachments[0].format = format;
+        attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        attachments[1].format = depthFormat;
+        attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         VkAttachmentReference color{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference depth{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
         VkSubpassDescription subpass{};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpass.colorAttachmentCount = 1;
         subpass.pColorAttachments = &color;
+        subpass.pDepthStencilAttachment = &depth;
         VkSubpassDependency dependency{};
         dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
         dependency.dstSubpass = 0;
-        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                  VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                  VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         VkRenderPassCreateInfo renderPassInfo{
             VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-        renderPassInfo.attachmentCount = 1;
-        renderPassInfo.pAttachments = &attachment;
+        renderPassInfo.attachmentCount = static_cast<uint32_t>(attachments.size());
+        renderPassInfo.pAttachments = attachments.data();
         renderPassInfo.subpassCount = 1;
         renderPassInfo.pSubpasses = &subpass;
         renderPassInfo.dependencyCount = 1;
@@ -189,12 +277,14 @@ struct VulkanPresentationSmoke::Impl {
             return Fail("vkCreateRenderPass failed");
 
         framebuffers.reserve(views.size());
-        for (VkImageView view : views) {
+        for (std::size_t i = 0; i < views.size(); ++i) {
+            const std::array<VkImageView, 2> framebufferViews{
+                views[i], depthViews[i]};
             VkFramebufferCreateInfo framebufferInfo{
                 VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
             framebufferInfo.renderPass = renderPass;
-            framebufferInfo.attachmentCount = 1;
-            framebufferInfo.pAttachments = &view;
+            framebufferInfo.attachmentCount = static_cast<uint32_t>(framebufferViews.size());
+            framebufferInfo.pAttachments = framebufferViews.data();
             framebufferInfo.width = extent.width;
             framebufferInfo.height = extent.height;
             framebufferInfo.layers = 1;
@@ -244,6 +334,12 @@ struct VulkanPresentationSmoke::Impl {
         for (auto framebuffer : framebuffers)
             vkDestroyFramebuffer(device, framebuffer, nullptr);
         framebuffers.clear();
+        for (auto view : depthViews) vkDestroyImageView(device, view, nullptr);
+        depthViews.clear();
+        for (auto image : depthImages) vkDestroyImage(device, image, nullptr);
+        depthImages.clear();
+        for (auto memory : depthMemories) vkFreeMemory(device, memory, nullptr);
+        depthMemories.clear();
         if (renderPass) vkDestroyRenderPass(device, renderPass, nullptr);
         renderPass = VK_NULL_HANDLE;
         for (auto view : views) vkDestroyImageView(device, view, nullptr);
@@ -252,6 +348,7 @@ struct VulkanPresentationSmoke::Impl {
         if (swapchain) vkDestroySwapchainKHR(device, swapchain, nullptr);
         swapchain = VK_NULL_HANDLE;
         format = VK_FORMAT_UNDEFINED;
+        depthFormat = VK_FORMAT_UNDEFINED;
         extent = {};
         minImageCount = 0;
     }
@@ -373,15 +470,16 @@ bool VulkanPresentationSmoke::PresentFrame(
         VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS)
         return im.Fail("vkBeginCommandBuffer failed");
-    VkClearValue clear{};
-    clear.color = clearColor;
+    std::array<VkClearValue, 2> clear{};
+    clear[0].color = clearColor;
+    clear[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo passInfo{
         VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     passInfo.renderPass = im.renderPass;
     passInfo.framebuffer = im.framebuffers[imageIndex];
     passInfo.renderArea.extent = im.extent;
-    passInfo.clearValueCount = 1;
-    passInfo.pClearValues = &clear;
+    passInfo.clearValueCount = static_cast<uint32_t>(clear.size());
+    passInfo.pClearValues = clear.data();
     vkCmdBeginRenderPass(commandBuffer, &passInfo, VK_SUBPASS_CONTENTS_INLINE);
     if (recordDrawCommands) recordDrawCommands(commandBuffer);
     vkCmdEndRenderPass(commandBuffer);
@@ -426,6 +524,10 @@ GLFWwindow* VulkanPresentationSmoke::GetWindow() const {
 VkRenderPass VulkanPresentationSmoke::GetRenderPass() const {
     return m_Impl->renderPass;
 }
+VkFormat VulkanPresentationSmoke::GetDepthFormat() const {
+    return m_Impl->depthFormat;
+}
+VkExtent2D VulkanPresentationSmoke::GetExtent() const { return m_Impl->extent; }
 uint32_t VulkanPresentationSmoke::GetMinImageCount() const {
     return m_Impl->minImageCount;
 }
