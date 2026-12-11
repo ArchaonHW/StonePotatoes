@@ -73,7 +73,7 @@ The repository contains working engine foundations and independently testable fe
 | Area | Current capability | Completion boundary |
 |---|---|---|
 | Core runtime and ECS | Systems, entities, events, persistence, Game/Scene lifecycle, fixed-step update, installed C++ API | Runtime and SDK foundations include a small playable Runtime/Scene sample; shipped content and broader integration remain |
-| Rendering and physics | Vulkan/ImGui 2D, CPU-projected triangle/PBR slices, optional depth-tested Vulkan indexed meshes, fixed-tick 2D contacts/events and swept CCD | The 2D gameplay sample joins rendering, keyboard input, Runtime/Scene updates, Physics2D rigid-body movement, static boundaries, pickups, and a crate/switch/gate/exit objective; textured/skinned 3D assets and broader physics remain |
+| Rendering and physics | Vulkan/ImGui 2D, CPU-projected triangle/PBR slices, optional depth-tested Vulkan indexed meshes with per-pixel metallic-roughness shading, fixed-tick 2D contacts/events and swept CCD | The 2D gameplay sample joins rendering, keyboard input, Runtime/Scene updates, Physics2D rigid-body movement, static boundaries, pickups, and a crate/switch/gate/exit objective; textured/skinned 3D assets and broader physics remain |
 | AI and world | NPC behavior slice, CPU/Vulkan compute backends, procedural world streaming | Full agent memory/planning and large-scale world simulation remain |
 | Civilization | Installable economic, demographic, cultural, diplomatic, military, and political models | The scoped child goals and deterministic 12-month installed consumer scenario for [Issue #13](https://github.com/ArchaonHW/StonePotatoes/issues/13) are complete; a standalone 2D turn-based scenario demo is available as `StonePotatoesCivilizationDemo`; broader game-level integration remains |
 | Networking and editor | Installable lockstep core and basic entity hierarchy/identity inspector | Transport/recovery and a full editor workflow remain |
@@ -866,26 +866,28 @@ This forms **Machine Generated History** — a persistent, queryable timeline of
 
 The engine includes a foundational 2D renderer and two 3D submission paths.
 The triangle path clips against the camera near/far planes and sorts faces on
-the CPU; the optional Vulkan path accepts indexed opaque meshes and uses a
-depth attachment so overlapping geometry is resolved by depth. CPU-only
-OpenGL builds retain the triangle fallback.
+the CPU; it includes a flat-shaded Cook-Torrance metallic-roughness slice. The
+optional Vulkan path accepts indexed opaque meshes, uses a depth attachment,
+and supports per-pixel Cook-Torrance metallic-roughness shading with vertex
+normals. CPU-only OpenGL builds retain the triangle PBR fallback.
 The 2D path accepts RGBA8 atlas data and batches rotated,
 tinted sprites with normalized UVs and painter layers through the dynamic
 texture support in both backends. Integer tick driven sprite clips support
 looping and one-shot playback without coupling animation to simulation time.
 Atlas packing, image decoding, GPU sprite instancing, GPU-driven scene features,
-and the following advanced rendering features remain planned:
+textured PBR, HDR, and the following advanced rendering features remain planned:
 
-引擎目前已有 2D atlas 精靈路徑、CPU 投影三角面及 Vulkan indexed mesh 路徑。2D 接受 RGBA8 atlas，
+引擎目前已有 2D atlas 精靈路徑、CPU 投影三角面及 Vulkan indexed mesh 路徑。三角面提供平面 Cook-Torrance
+PBR；Vulkan indexed mesh 提供使用頂點法線的 per-pixel metallic-roughness 光照。2D 接受 RGBA8 atlas，
 支援標準化 UV、旋轉、tint 與 layer 排序，並由 Vulkan 與 CPU-only OpenGL
 後端共用動態貼圖；動畫 clip 可用整數 tick 播放 loop 或 one-shot，與模擬時鐘
 解耦。3D 三角面路徑使用透視相機並由 CPU 近遠裁切與排序；Vulkan indexed
 mesh 使用 depth attachment 正確處理重疊幾何，CPU-only OpenGL 建置保留三角面
-後備。atlas 打包、圖片解碼、GPU sprite instancing、GPU 驅動場景功能及以下
+後備。紋理 PBR、HDR、atlas 打包、圖片解碼、GPU sprite instancing、GPU 驅動場景功能及以下
 進階功能仍在規劃中：
 
-- PBR (Physically Based Rendering)
-  PBR（基於物理的渲染）
+- Image-based lighting and textured PBR
+  基於影像光照與紋理 PBR
 - HDR (High Dynamic Range)
   HDR（高動態範圍）
 - Global Illumination (screen-space, voxel-based)

@@ -246,6 +246,17 @@ glm::mat4 Renderer3D::ViewProjection(const glm::vec2& viewport) const {
     return projection * glm::lookAtRH(m_Position, m_Target, m_Up);
 }
 
+const glm::vec3& Renderer3D::CameraPosition() const { return m_Position; }
+const glm::vec3& Renderer3D::PbrLightDirection() const {
+    return m_LightDirection;
+}
+const glm::vec3& Renderer3D::PbrLightRadiance() const {
+    return m_LightRadiance;
+}
+const glm::vec3& Renderer3D::PbrAmbientRadiance() const {
+    return m_AmbientRadiance;
+}
+
 void Renderer3D::Flush(ImDrawList* drawList, const glm::vec2& viewport) {
     if (drawList) {
         for (const ProjectedTriangle& triangle : ProjectTriangles(viewport)) {

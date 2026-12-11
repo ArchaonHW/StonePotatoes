@@ -166,6 +166,19 @@ int RunDemo(uint32_t maxFrames) {
         // attachment must preserve the near face independent of draw order.
         renderer.DrawIndexedMesh3D(nearQuad, quadIndices, {0.95f, 0.12f, 0.08f});
         renderer.DrawIndexedMesh3D(farQuad, quadIndices, {0.1f, 0.2f, 0.95f});
+        constexpr glm::vec3 pbrQuad[] = {
+            {2.15f, -1.15f, 0.8f}, {2.75f, -1.15f, 0.8f},
+            {2.75f, -0.55f, 0.8f}, {2.15f, -0.55f, 0.8f}};
+        constexpr glm::vec3 pbrNormals[] = {
+            {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f},
+            {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f}};
+        constexpr glm::vec3 dielectricQuad[] = {
+            {2.85f, -1.15f, 0.8f}, {3.45f, -1.15f, 0.8f},
+            {3.45f, -0.55f, 0.8f}, {2.85f, -0.55f, 0.8f}};
+        renderer.DrawIndexedPbrMesh3D(pbrQuad, pbrNormals, quadIndices,
+            {{0.9f, 0.28f, 0.08f}, 0.85f, 0.24f});
+        renderer.DrawIndexedPbrMesh3D(dielectricQuad, pbrNormals, quadIndices,
+            {{0.12f, 0.3f, 0.9f}, 0.0f, 0.9f});
         renderer.DrawSprite2D(atlas, {-1.35f, -0.9f}, {0.35f, 0.35f},
                               {0.0f, 0.0f, 0.5f, 0.5f}, 0.0f,
                               {1.0f, 1.0f, 1.0f, 1.0f}, 1);
@@ -192,6 +205,7 @@ int RunDemo(uint32_t maxFrames) {
         ImGui::Text("Device: %s", compute.GetCaps().name.c_str());
         ImGui::Text("Shared VkDevice: verified");
         ImGui::Text("Indexed mesh: depth-tested (near face submitted first)");
+        ImGui::Text("Indexed PBR: metallic copper vs rough dielectric");
         ImGui::Text("SAXPY values checked: %u", kElementCount);
         ImGui::Text("GPU: %.3f ms | wall: %.3f ms", dispatch.gpuMs,
                     dispatch.wallMs);

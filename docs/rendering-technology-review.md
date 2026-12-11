@@ -8,8 +8,9 @@ The renderer presents through a shared Vulkan context when Vulkan is available,
 with a CPU-only OpenGL fallback. Its 2D path has atlas-backed sprites, stable
 layer ordering, and animation. 3D includes a CPU-projected triangle path, an
 opt-in flat metallic-roughness PBR slice, and an optional Vulkan indexed opaque
-mesh pass with per-swapchain depth attachments. GPU PBR and 2D sprite batching
-remain follow-up opportunities.
+mesh pass with per-swapchain depth attachments and per-pixel Cook-Torrance
+metallic-roughness lighting. CPU-only builds retain the flat triangle fallback.
+2D sprite batching remains a follow-up opportunity.
 
 ## Decision proposal
 
@@ -27,8 +28,10 @@ is core in Vulkan 1.3; the current presentation device request remains Vulkan
 1.1, so the initial mesh pass deliberately uses render-pass objects for
 compatibility. [Khronos documents dynamic rendering as core Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html).
 
-Start with opaque static meshes and a depth attachment. Add GPU PBR in a
-follow-up after the depth-tested pass is validated. Defer image-based lighting,
+The opaque indexed pass now supports position/normal vertices and a shared
+scene-light uniform, with GGX distribution, Smith geometry, Schlick Fresnel,
+direct light, and a small ambient term. Its demo contrasts a metallic surface
+with a rough dielectric under the same light. Defer image-based lighting,
 HDR tone mapping, glTF asset loading, mesh shaders, task shaders, and
 device-generated commands until there is a representative scene and measured
 need. The license-safe MMD-to-GLB path and prerequisites are tracked in
