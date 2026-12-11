@@ -486,7 +486,10 @@ Advance's battlefield ration cost: one base monthly ration per surviving troop,
 scaled by weather (clear x1.0, rain x1.2, snow x1.4). The battle report and
 panel show each side's queued amount. Supply readiness uses this weather-adjusted
 demand and scales combat effectiveness from 50% to
-100%, then weather applies its additional readiness factor.
+100%, then weather applies its additional readiness factor. Southbank's stance
+decision gives low readiness and a major force disadvantage priority, then
+chooses defense when terrain/weather protection differs by at least 20 points;
+the report records the deciding reason.
 Save format v4 records battlefield selection; v1/v2/v3 action logs remain loadable.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the

@@ -166,12 +166,18 @@ struct BattleStanceDecision {
 
 BattleStanceDecision ChooseSouthbankStance(float northForce,
                                             float southForce,
-                                            float supplyReadiness) {
+                                            float supplyReadiness,
+                                            float attackerTerrainReduction,
+                                            float defenderTerrainReduction) {
     if (supplyReadiness < 0.75f) {
         return {BattleStance::Defensive, "low combat readiness"};
     }
     if (southForce < northForce * 0.8f) {
         return {BattleStance::Defensive, "outnumbered"};
+    }
+    if (std::abs(defenderTerrainReduction - attackerTerrainReduction) >= 0.2f) {
+        return {BattleStance::Defensive,
+                "terrain/weather protection gap"};
     }
     if (supplyReadiness >= 1.0f && southForce > northForce * 1.15f) {
         return {BattleStance::Aggressive, "force advantage and full supplies"};
@@ -359,7 +365,9 @@ struct CivilizationGame {
         southBattleSupplyUpkeep = defenderSupplyDemand;
         const auto southDecision = ChooseSouthbankStance(
             engagement.attackerUnits, engagement.defenderUnits,
-            southCombatReadiness);
+            southCombatReadiness,
+            engagement.attackerTerrainDamageReduction,
+            engagement.defenderTerrainDamageReduction);
         southBattleStance = southDecision.stance;
         southBattleStanceReason = southDecision.reason;
         engagement.attackerMoraleFactor = northCombatReadiness;
