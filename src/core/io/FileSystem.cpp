@@ -207,12 +207,15 @@ bool FileSystem::ReadTextFile(const char* path, std::string& outContents) {
         return false;
     }
     const int64_t size = file.Size();
-    if (size < 0) {
+    if (size < 0 || static_cast<uint64_t>(size) >
+                        std::numeric_limits<size_t>::max()) {
         return false;
     }
-    outContents.resize(static_cast<size_t>(size));
-    const size_t read = file.Read(outContents.data(), outContents.size());
-    outContents.resize(read);
+    std::string contents(static_cast<size_t>(size), '\0');
+    if (file.Read(contents.data(), contents.size()) != contents.size()) {
+        return false;
+    }
+    outContents.swap(contents);
     return true;
 }
 
@@ -222,12 +225,15 @@ bool FileSystem::ReadBinaryFile(const char* path, std::vector<uint8_t>& outData)
         return false;
     }
     const int64_t size = file.Size();
-    if (size < 0) {
+    if (size < 0 || static_cast<uint64_t>(size) >
+                        std::numeric_limits<size_t>::max()) {
         return false;
     }
-    outData.resize(static_cast<size_t>(size));
-    const size_t read = file.Read(outData.data(), outData.size());
-    outData.resize(read);
+    std::vector<uint8_t> data(static_cast<size_t>(size));
+    if (file.Read(data.data(), data.size()) != data.size()) {
+        return false;
+    }
+    outData.swap(data);
     return true;
 }
 

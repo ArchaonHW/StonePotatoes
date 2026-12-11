@@ -60,6 +60,7 @@ public:
     static int64_t GetFileSize(const char* path);
 
     // Whole-file helpers / 整檔讀寫
+    // Reads the whole file; short reads fail without changing the output.
     static bool ReadTextFile(const char* path, std::string& outContents);
     static bool ReadBinaryFile(const char* path, std::vector<uint8_t>& outData);
     static bool WriteTextFile(const char* path, const std::string& contents);
