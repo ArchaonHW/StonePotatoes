@@ -872,8 +872,9 @@ and supports per-pixel Cook-Torrance metallic-roughness shading with vertex
 normals. Indexed mesh APIs accept affine model transforms; PBR normals are
 updated with the inverse-transpose basis. Renderer-owned mesh handles keep
 local geometry in persistent Vulkan buffers, so repeated instances submit only
-transform and material state; CPU-only OpenGL builds retain the transformed
-triangle fallback.
+transform and material state. Destroying a handle invalidates it immediately;
+Vulkan buffers are reclaimed after completed presentation or during shutdown.
+CPU-only OpenGL builds retain the transformed triangle fallback.
 The 2D path accepts RGBA8 atlas data and batches rotated,
 tinted sprites with normalized UVs and painter layers through the dynamic
 texture support in both backends. Integer tick driven sprite clips support
@@ -894,8 +895,9 @@ PBR；Vulkan indexed mesh 提供使用頂點法線的 per-pixel metallic-roughne
 解耦。3D 三角面路徑使用透視相機並由 CPU 近遠裁切與排序；Vulkan indexed
 mesh 使用 depth attachment 正確處理重疊幾何，並接受 affine model transform；PBR
 法線以 inverse-transpose basis 轉換。Renderer 擁有的 mesh handle 會將局部幾何
-保存在持久 Vulkan buffer，同一幾何可重複提交不同 transform/material；CPU-only
-OpenGL 建置保留轉換後的三角面後備。紋理 PBR、HDR、atlas 打包、圖片解碼、GPU sprite instancing、GPU 驅動場景功能及以下
+保存在持久 Vulkan buffer，同一幾何可重複提交不同 transform/material。銷毀 handle
+會立即使其失效，Vulkan buffer 則於呈現完成後或 shutdown 時回收；CPU-only OpenGL
+建置保留轉換後的三角面後備。紋理 PBR、HDR、atlas 打包、圖片解碼、GPU sprite instancing、GPU 驅動場景功能及以下
 進階功能仍在規劃中：
 
 建置 `StonePotatoesSpriteSubmissionBenchmark` 後，可用

@@ -13,7 +13,10 @@ metallic-roughness lighting. Indexed draw calls accept affine model transforms;
 PBR vertex normals use the inverse-transpose transform. CPU-only builds retain
 the transformed flat triangle fallback. Renderer-owned mesh handles retain
 persistent Vulkan vertex/index buffers and submit per-instance transform and
-material data. 2D sprite batching remains a follow-up opportunity.
+material data. Destroyed handles are invalidated immediately while buffer
+reclamation is deferred until presentation completion or renderer shutdown, so
+resource release avoids a device-wide idle wait. 2D sprite batching remains a
+follow-up opportunity.
 
 ## Decision proposal
 

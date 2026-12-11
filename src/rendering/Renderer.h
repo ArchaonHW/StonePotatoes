@@ -103,6 +103,8 @@ public:
         std::span<const glm::vec3> vertices,
         std::span<const glm::vec3> normals,
         std::span<const std::uint32_t> indices);
+    // Invalidates the handle immediately; Vulkan buffers are reclaimed after
+    // a completed presentation frame, or during renderer shutdown.
     bool DestroyIndexedMesh3D(IndexedMesh3DHandle mesh);
     void DrawIndexedMesh3D(IndexedMesh3DHandle mesh,
                            const glm::vec3& color,

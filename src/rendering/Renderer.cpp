@@ -145,6 +145,7 @@ struct Renderer::Impl {
     std::vector<std::uint32_t> indexedIndices;
     std::vector<IndexedMeshRange> indexedMeshes;
     std::vector<std::unique_ptr<StaticIndexedMesh>> staticMeshes;
+    std::vector<std::unique_ptr<StaticIndexedMesh>> retiredMeshes;
     std::vector<IndexedMeshInstance> meshInstances;
     Detail::Renderer2D sprites2D;
     Detail::Renderer3D geometry3D;
@@ -533,8 +534,17 @@ struct Renderer::Impl {
     void DestroyAllStaticMeshes() {
         for (auto& mesh : staticMeshes)
             if (mesh) DestroyStaticMesh(*mesh);
+        for (auto& mesh : retiredMeshes)
+            if (mesh) DestroyStaticMesh(*mesh);
         staticMeshes.clear();
+        retiredMeshes.clear();
         meshInstances.clear();
+    }
+
+    void CollectRetiredStaticMeshes() {
+        for (auto& mesh : retiredMeshes)
+            if (mesh) DestroyStaticMesh(*mesh);
+        retiredMeshes.clear();
     }
 
     void RecordIndexedMeshes(VkCommandBuffer commandBuffer,
@@ -842,6 +852,9 @@ bool Renderer::EndFrame() {
             }
             ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
         });
+    // PresentFrame waits for presentation completion. Its return therefore
+    // marks the safe point for reclaiming buffers retired between frames.
+    if (presented) im.CollectRetiredStaticMeshes();
     const VkDevice device = im.context->GetDevice();
     if (vertexBuffer) vkDestroyBuffer(device, vertexBuffer, nullptr);
     if (vertexMemory) vkFreeMemory(device, vertexMemory, nullptr);
@@ -1005,11 +1018,10 @@ bool Renderer::DestroyIndexedMesh3D(IndexedMesh3DHandle handle) {
     Impl& im = *m_Impl;
     if (!handle || handle > im.staticMeshes.size() ||
         !im.staticMeshes[handle - 1]) return false;
-    vkDeviceWaitIdle(im.context->GetDevice());
     std::erase_if(im.meshInstances, [handle](const IndexedMeshInstance& draw) {
         return draw.mesh == handle;
     });
-    im.DestroyStaticMesh(*im.staticMeshes[handle - 1]);
+    im.retiredMeshes.push_back(std::move(im.staticMeshes[handle - 1]));
     im.staticMeshes[handle - 1].reset();
     return true;
 }
