@@ -877,6 +877,12 @@ looping and one-shot playback without coupling animation to simulation time.
 Atlas packing, image decoding, GPU sprite instancing, GPU-driven scene features,
 textured PBR, HDR, and the following advanced rendering features remain planned:
 
+Build `StonePotatoesSpriteSubmissionBenchmark` and run it with
+`--sprites=1000 --frames=180` to record queue-submission time, frame time, and
+the ImGui draw-data vertex/index/command counts for a shared atlas. Frame timing
+includes presentation and may be capped by vsync; compare runs on the same
+machine and display settings before drawing performance conclusions.
+
 引擎目前已有 2D atlas 精靈路徑、CPU 投影三角面及 Vulkan indexed mesh 路徑。三角面提供平面 Cook-Torrance
 PBR；Vulkan indexed mesh 提供使用頂點法線的 per-pixel metallic-roughness 光照。2D 接受 RGBA8 atlas，
 支援標準化 UV、旋轉、tint 與 layer 排序，並由 Vulkan 與 CPU-only OpenGL
@@ -885,6 +891,11 @@ PBR；Vulkan indexed mesh 提供使用頂點法線的 per-pixel metallic-roughne
 mesh 使用 depth attachment 正確處理重疊幾何，CPU-only OpenGL 建置保留三角面
 後備。紋理 PBR、HDR、atlas 打包、圖片解碼、GPU sprite instancing、GPU 驅動場景功能及以下
 進階功能仍在規劃中：
+
+建置 `StonePotatoesSpriteSubmissionBenchmark` 後，可用
+`--sprites=1000 --frames=180` 量測共用 atlas 的 queue 提交時間、frame 時間及
+ImGui draw data 頂點／索引／command 數。Frame 時間包含呈現，可能受 vsync 限制；
+比較時應固定機器與顯示設定，不應把單次結果當成效能保證。
 
 - Image-based lighting and textured PBR
   基於影像光照與紋理 PBR
