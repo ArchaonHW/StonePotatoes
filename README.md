@@ -498,8 +498,11 @@ reason. Before
 war, choose Balanced (75% infantry), Vanguard (55% infantry), or Infantry Line
 (90% infantry). Initiative sets action order; weaker groups are targeted first.
 Group losses persist between monthly advances and are reflected in the army
-totals, event log, preview, and replay. Save format v5 records formation
-selection; v1-v4 action logs remain loadable and default to Balanced.
+totals, event log, preview, and replay. Before declaring war, the demo previews
+the first-volley casualties and Southbank response for all three formations
+using the selected terrain, current month weather, supplies, and stance; the
+preview runs on a copy and leaves the campaign untouched. Save format v5 records
+formation selection; v1-v4 action logs remain loadable and default to Balanced.
 Survive 12 months while meeting the population, grain, treasury, and troop goals.
 The Save/Load buttons use the versioned `riverlands-save.txt` action log in the
 current working directory; loading replays the seed and commands so play can

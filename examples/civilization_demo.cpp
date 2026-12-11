@@ -330,6 +330,14 @@ struct MonthlyProjection {
     bool wins = false;
 };
 
+struct BattleFormationForecast {
+    BattleFormation formation = BattleFormation::Balanced;
+    float northlandLosses = 0.0f;
+    float southbankLosses = 0.0f;
+    SouthbankTactic southbankTactic = SouthbankTactic::Balanced;
+    std::string southbankTacticReason;
+};
+
 const char* OrderName(Order order) {
     switch (order) {
     case Order::Balanced: return "Balanced supply";
@@ -752,6 +760,20 @@ void ResolveOpeningBattle(CivilizationGame& game) {
     game.StartBattle();
     game.events.push_back(BattleReportSummary(game) +
                           " One volley resolved; losses apply on the next monthly Advance.");
+}
+
+BattleFormationForecast PreviewBattleFormation(
+    const CivilizationGame& game, BattleFormation formation,
+    BattleStance stance) {
+    CivilizationGame preview = game;
+    preview.atWar = true;
+    preview.battleStance = stance;
+    preview.battleTerrain = preview.nextBattleTerrain;
+    preview.battleFormation = formation;
+    preview.StartBattle();
+    return {formation, preview.openingBattle.attackerLosses,
+            preview.openingBattle.defenderLosses,
+            preview.southBattleTactic, preview.southBattleTacticReason};
 }
 
 bool ApplyCommand(CivilizationGame& game, const DemoCommand& command,
@@ -1524,6 +1546,62 @@ void DrawGame(StonePotatoes::Rendering::Renderer& renderer,
     }
     ImGui::TextWrapped("%s", BattleFormationDescription(
         game.nextBattleFormation));
+    if (!game.atWar && !game.finished &&
+        game.treaties.CanDeclareWar(0, 1)) {
+        static const BattleFormation forecastFormations[] = {
+            BattleFormation::Balanced, BattleFormation::Vanguard,
+            BattleFormation::InfantryLine};
+        static BattleFormationForecast forecasts[3];
+        static bool forecastCacheValid = false;
+        static int cachedMonth = -1;
+        static BattleTerrain cachedTerrain = BattleTerrain::SouthbankRiverCrossing;
+        static BattleStance cachedStance = BattleStance::Balanced;
+        static float cachedNorthTroops = -1.0f;
+        static float cachedSouthTroops = -1.0f;
+        static float cachedNorthSupplies = -1.0f;
+        static float cachedSouthSupplies = -1.0f;
+        const float northTroops = game.Troops(0);
+        const float southTroops = game.Troops(1);
+        const float northSupplies = game.northArmy.Stock(
+            Civ::Military::MilitarySupplyStockName());
+        const float southSupplies = game.southArmy.Stock(
+            Civ::Military::MilitarySupplyStockName());
+        const bool hasForces = northTroops > 0.0f && southTroops > 0.0f;
+        if (hasForces && (!forecastCacheValid || cachedMonth != game.month ||
+            cachedTerrain != game.nextBattleTerrain || cachedStance != stance ||
+            cachedNorthTroops != northTroops || cachedSouthTroops != southTroops ||
+            cachedNorthSupplies != northSupplies ||
+            cachedSouthSupplies != southSupplies)) {
+            for (std::size_t i = 0; i < 3; ++i) {
+                forecasts[i] = PreviewBattleFormation(
+                    game, forecastFormations[i], stance);
+            }
+            cachedMonth = game.month;
+            cachedTerrain = game.nextBattleTerrain;
+            cachedStance = stance;
+            cachedNorthTroops = northTroops;
+            cachedSouthTroops = southTroops;
+            cachedNorthSupplies = northSupplies;
+            cachedSouthSupplies = southSupplies;
+            forecastCacheValid = true;
+        }
+        if (!hasForces) {
+            ImGui::TextDisabled("No battle forecast: both sides need troops.");
+        } else {
+            ImGui::TextWrapped("Opening volley estimate for this battlefield, weather, supplies, and stance:");
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto& forecast = forecasts[i];
+                ImGui::BulletText(
+                    "%s: Northland -%.1f, Southbank -%.1f; AI %s (%s)%s",
+                    BattleFormationName(forecast.formation),
+                    forecast.northlandLosses, forecast.southbankLosses,
+                    SouthbankTacticName(forecast.southbankTactic),
+                    forecast.southbankTacticReason.c_str(),
+                    forecast.formation == game.nextBattleFormation
+                        ? " (selected)" : "");
+            }
+        }
+    }
     const char* leaders[] = {"North Assembly", "South Assembly"};
     ImGui::Combo("Candidate at term end", &leaderIndex, leaders, IM_ARRAYSIZE(leaders));
     if (!game.finished) {
