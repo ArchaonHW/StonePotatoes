@@ -241,6 +241,11 @@ bool FileSystem::WriteTextFile(const char* path, const std::string& contents) {
     return WriteBinaryFile(path, contents.data(), contents.size());
 }
 
+bool FileSystem::WriteTextFileAtomic(const char* path,
+                                     const std::string& contents) {
+    return WriteBinaryFileAtomic(path, contents.data(), contents.size());
+}
+
 bool FileSystem::WriteBinaryFile(const char* path, const void* data, size_t size) {
     File file;
     if (!file.Open(path, FileMode::Write)) {
