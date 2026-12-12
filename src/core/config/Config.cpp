@@ -333,7 +333,7 @@ bool ConfigManager::SaveToFile(const char* filename) {
         out << '\n';
     }
     out << "}\n";
-    if (!IO::FileSystem::WriteTextFile(filename, out.str())) {
+    if (!IO::FileSystem::WriteTextFileAtomic(filename, out.str())) {
         STONEPOTATOES_LOG_ERROR("ConfigManager: cannot write %s", filename);
         return false;
     }
