@@ -7,7 +7,6 @@ add_library(StonePotatoesRendering STATIC
     Renderer3D.cpp
     PBRLighting.cpp
     VulkanPresentationSmoke.cpp
-    stub.cpp
 )
 target_include_directories(StonePotatoesRendering PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
