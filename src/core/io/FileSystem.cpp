@@ -251,7 +251,7 @@ bool FileSystem::WriteBinaryFile(const char* path, const void* data, size_t size
     if (!file.Open(path, FileMode::Write)) {
         return false;
     }
-    return file.Write(data, size) == size;
+    return file.Write(data, size) == size && file.Flush();
 }
 
 bool FileSystem::WriteBinaryFileAtomic(const char* path, const void* data,
