@@ -40,6 +40,42 @@ public:
     const char* Error() const { return "JSON parse error"; }
 
 private:
+    bool ParseHex4(unsigned& value) {
+        if (m_Text.size() - m_Pos < 4) return false;
+        value = 0;
+        for (size_t i = 0; i < 4; ++i) {
+            const char c = m_Text[m_Pos + i];
+            unsigned digit;
+            if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
+            else if (c >= 'a' && c <= 'f')
+                digit = static_cast<unsigned>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F')
+                digit = static_cast<unsigned>(c - 'A' + 10);
+            else return false;
+            value = (value << 4) | digit;
+        }
+        m_Pos += 4;
+        return true;
+    }
+
+    static void AppendUtf8(std::string& out, unsigned cp) {
+        if (cp < 0x80) {
+            out += static_cast<char>(cp);
+        } else if (cp < 0x800) {
+            out += static_cast<char>(0xC0 | (cp >> 6));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += static_cast<char>(0xE0 | (cp >> 12));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else {
+            out += static_cast<char>(0xF0 | (cp >> 18));
+            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+    }
+
     void SkipWhitespace() {
         while (m_Pos < m_Text.size() &&
                std::isspace(static_cast<unsigned char>(m_Text[m_Pos]))) {
@@ -188,31 +224,39 @@ private:
                 }
                 const char e = m_Text[m_Pos++];
                 switch (e) {
+                    case '"': out += '"'; break;
+                    case '\\': out += '\\'; break;
+                    case '/': out += '/'; break;
                     case 'n': out += '\n'; break;
                     case 't': out += '\t'; break;
                     case 'r': out += '\r'; break;
                     case 'b': out += '\b'; break;
                     case 'f': out += '\f'; break;
                     case 'u': {
-                        // Keep \uXXXX raw UTF-16 code unit -> UTF-8 (BMP only)
-                        if (m_Pos + 4 > m_Text.size()) return false;
-                        const unsigned cp = std::stoul(
-                            m_Text.substr(m_Pos, 4), nullptr, 16);
-                        m_Pos += 4;
-                        if (cp < 0x80) {
-                            out += static_cast<char>(cp);
-                        } else if (cp < 0x800) {
-                            out += static_cast<char>(0xC0 | (cp >> 6));
-                            out += static_cast<char>(0x80 | (cp & 0x3F));
-                        } else {
-                            out += static_cast<char>(0xE0 | (cp >> 12));
-                            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-                            out += static_cast<char>(0x80 | (cp & 0x3F));
+                        unsigned cp;
+                        if (!ParseHex4(cp)) return false;
+                        if (cp >= 0xD800 && cp <= 0xDBFF) {
+                            if (m_Text.size() - m_Pos < 2 ||
+                                m_Text[m_Pos] != '\\' || m_Text[m_Pos + 1] != 'u') {
+                                return false;
+                            }
+                            m_Pos += 2;
+                            unsigned low;
+                            if (!ParseHex4(low) || low < 0xDC00 || low > 0xDFFF) {
+                                return false;
+                            }
+                            cp = 0x10000 + ((cp - 0xD800) << 10) +
+                                 (low - 0xDC00);
+                        } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                            return false;
                         }
+                        AppendUtf8(out, cp);
                         break;
                     }
-                    default: out += e; break;
+                    default: return false;
                 }
+            } else if (static_cast<unsigned char>(c) < 0x20) {
+                return false;
             } else {
                 out += c;
             }
@@ -262,14 +306,25 @@ private:
 std::string JsonEscapeString(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 2);
-    for (char c : s) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    for (unsigned char c : s) {
         switch (c) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
             case '\n': out += "\\n";  break;
             case '\t': out += "\\t";  break;
             case '\r': out += "\\r";  break;
-            default:   out += c;
+            case '\b': out += "\\b";  break;
+            case '\f': out += "\\f";  break;
+            default:
+                if (c < 0x20) {
+                    out += "\\u00";
+                    out += kHex[c >> 4];
+                    out += kHex[c & 0x0f];
+                } else {
+                    out += static_cast<char>(c);
+                }
+                break;
         }
     }
     return out;
