@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <iomanip>
+#include <locale>
+#include <ostream>
 #include <thread>
 
 namespace StonePotatoes {
@@ -19,6 +22,30 @@ std::atomic<Profiler*> g_Active{nullptr};
 uint32_t TidHash() {
     return static_cast<uint32_t>(
         std::hash<std::thread::id>{}(std::this_thread::get_id()));
+}
+
+void WriteJsonString(std::ostream& out, const char* text) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    out.put('"');
+    for (const auto* p = reinterpret_cast<const unsigned char*>(text); *p; ++p) {
+        switch (*p) {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\b': out << "\\b"; break;
+            case '\f': out << "\\f"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (*p < 0x20) {
+                    out << "\\u00" << kHex[*p >> 4] << kHex[*p & 0x0f];
+                } else {
+                    out.put(static_cast<char>(*p));
+                }
+                break;
+        }
+    }
+    out.put('"');
 }
 } // namespace
 
@@ -113,22 +140,18 @@ bool Profiler::DumpChromeTrace(const std::string& path) const {
 
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f) return false;
+    f.imbue(std::locale::classic());
 
     f << "{\"traceEvents\":[";
     bool first = true;
-    char buf[320];
     for (const auto& e : snap) {
         const char* name = (e.zoneId < names.size()) ? names[e.zoneId].c_str() : "?";
-        // Minimal JSON escape (zone names are string literals) | 基本跳脫
-        std::string esc;
-        for (const char* c = name; *c; ++c) {
-            if (*c == '"' || *c == '\\') esc += '\\';
-            esc += *c;
-        }
-        int n = std::snprintf(buf, sizeof(buf),
-            "%s{\"name\":\"%s\",\"ph\":\"X\",\"ts\":%.3f,\"dur\":%.3f,\"pid\":1,\"tid\":%u}",
-            first ? "" : ",", esc.c_str(), e.tsUs, e.durUs, e.tidHash);
-        if (n > 0) f.write(buf, std::min<int>(n, static_cast<int>(sizeof(buf)) - 1));
+        if (!first) f.put(',');
+        f << "{\"name\":";
+        WriteJsonString(f, name);
+        f << ",\"ph\":\"X\",\"ts\":" << std::fixed
+          << std::setprecision(3) << e.tsUs << ",\"dur\":" << e.durUs
+          << ",\"pid\":1,\"tid\":" << e.tidHash << '}';
         first = false;
     }
     f << "]}\n";
