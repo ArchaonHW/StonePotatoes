@@ -366,8 +366,12 @@ bool FileSystem::CreateDirectories(const char* path) {
 }
 
 bool FileSystem::Delete(const char* path) {
+    if (!path || *path == '\0') {
+        return false;
+    }
     std::error_code ec;
-    return std::filesystem::remove_all(ToPath(path), ec) > 0 || !std::filesystem::exists(ToPath(path), ec);
+    std::filesystem::remove_all(ToPath(path), ec);
+    return !ec;
 }
 
 bool FileSystem::Copy(const char* from, const char* to, bool overwrite) {
