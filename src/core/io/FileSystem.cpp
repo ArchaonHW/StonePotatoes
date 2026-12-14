@@ -384,15 +384,35 @@ bool FileSystem::Copy(const char* from, const char* to, bool overwrite) {
 
 std::vector<std::string> FileSystem::ListDirectory(const char* path) {
     std::vector<std::string> entries;
+    if (!ListDirectory(path, entries)) {
+        return {};
+    }
+    return entries;
+}
+
+bool FileSystem::ListDirectory(const char* path,
+                               std::vector<std::string>& outEntries) {
+    if (!path || *path == '\0') {
+        STONEPOTATOES_LOG_ERROR("FileSystem::ListDirectory received an invalid path");
+        return false;
+    }
+
+    std::vector<std::string> entries;
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(ToPath(path), ec)) {
+    const std::filesystem::directory_iterator end;
+    auto it = std::filesystem::directory_iterator(ToPath(path), ec);
+    while (!ec && it != end) {
+        const auto& entry = *it;
         const auto u8 = entry.path().filename().u8string();
         entries.emplace_back(reinterpret_cast<const char*>(u8.c_str()));
+        it.increment(ec);
     }
     if (ec) {
         STONEPOTATOES_LOG_ERROR("FileSystem::ListDirectory failed: %s", path ? path : "(null)");
+        return false;
     }
-    return entries;
+    outEntries.swap(entries);
+    return true;
 }
 
 std::string FileSystem::GetDirectory(const char* path) {

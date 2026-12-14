@@ -78,6 +78,10 @@ public:
     static bool CreateDirectories(const char* path);
     static bool Delete(const char* path);
     static bool Copy(const char* from, const char* to, bool overwrite = false);
+    // Returns false on invalid paths or iteration errors without changing outEntries.
+    static bool ListDirectory(const char* path,
+                              std::vector<std::string>& outEntries);
+    // Convenience form; returns an empty vector on failure.
     static std::vector<std::string> ListDirectory(const char* path);
 
     // Path helpers (return UTF-8) / 路徑工具（回傳 UTF-8）
