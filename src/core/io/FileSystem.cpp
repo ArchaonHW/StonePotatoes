@@ -1,3 +1,11 @@
+#if !defined(_WIN32)
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
+#ifndef _LARGEFILE_SOURCE
+#define _LARGEFILE_SOURCE 1
+#endif
+#endif
 #include "FileSystem.h"
 #include "../logging/Logger.h"
 
@@ -18,6 +26,7 @@
 #include <Windows.h>
 #else
 #include <fcntl.h>
+#include <sys/types.h>
 #include <unistd.h>
 #endif
 
@@ -144,7 +153,8 @@ bool File::Seek(int64_t offset, SeekOrigin origin) {
 #if defined(_WIN32)
     return _fseeki64(m_Handle, offset, ToSeekOrigin(origin)) == 0;
 #else
-    return std::fseek(m_Handle, static_cast<long>(offset), ToSeekOrigin(origin)) == 0;
+    return ::fseeko(m_Handle, static_cast<off_t>(offset),
+                    ToSeekOrigin(origin)) == 0;
 #endif
 }
 
@@ -155,7 +165,13 @@ int64_t File::Tell() const {
 #if defined(_WIN32)
     return _ftelli64(m_Handle);
 #else
-    return static_cast<int64_t>(std::ftell(m_Handle));
+    const off_t position = ::ftello(m_Handle);
+    if (position < 0 ||
+        static_cast<uintmax_t>(position) >
+            static_cast<uintmax_t>(std::numeric_limits<int64_t>::max())) {
+        return -1;
+    }
+    return static_cast<int64_t>(position);
 #endif
 }
 
@@ -164,11 +180,13 @@ int64_t File::Size() {
         return -1;
     }
     const int64_t current = Tell();
-    if (current < 0 || !Seek(0, SeekOrigin::End)) {
+    if (current < 0) return -1;
+    if (!Seek(0, SeekOrigin::End)) {
+        Seek(current, SeekOrigin::Begin);
         return -1;
     }
     const int64_t end = Tell();
-    Seek(current, SeekOrigin::Begin);
+    if (!Seek(current, SeekOrigin::Begin)) return -1;
     return end;
 }
 
