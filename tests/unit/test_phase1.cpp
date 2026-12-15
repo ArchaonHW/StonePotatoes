@@ -25,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <locale>
 #include <vector>
 
 using namespace StonePotatoes;
@@ -170,6 +171,23 @@ void TestFileSystem() {
 }
 
 // --- Config JSON | 設定 JSON ---
+namespace {
+class CommaDecimalPoint final : public std::numpunct<char> {
+protected:
+    char do_decimal_point() const override { return ','; }
+};
+
+class ScopedGlobalLocale final {
+public:
+    explicit ScopedGlobalLocale(const std::locale& locale)
+        : m_Previous(std::locale::global(locale)) {}
+    ~ScopedGlobalLocale() { std::locale::global(m_Previous); }
+
+private:
+    std::locale m_Previous;
+};
+} // namespace
+
 void TestConfig() {
     const char* path = "test_config_tmp.json";
     const char* json = R"({
@@ -192,6 +210,40 @@ void TestConfig() {
     CHECK(std::strcmp(cfg.GetString("tags.2", ""), "c") == 0);
     CHECK(cfg.GetInt("missing", 7) == 7);
 
+    cfg.SetDouble("locale_number", 12.5);
+    cfg.SetDouble("finite_guard", 3.25);
+    cfg.SetDouble("finite_guard", std::numeric_limits<double>::infinity());
+    cfg.SetDouble("non_finite", std::numeric_limits<double>::quiet_NaN());
+    CHECK(cfg.GetDouble("finite_guard", 0.0) == 3.25);
+    CHECK(!cfg.HasKey("non_finite"));
+    cfg.SetString("malformed_number", "12.5trailing");
+    CHECK(cfg.GetDouble("malformed_number", 7.0) == 7.0);
+
+    const char* invalidPath = "test_config_invalid_tmp.json";
+    const char* invalidNumbers[] = {
+        R"({"bad": 01})", R"({"bad": 1.})", R"({"bad": 1e+})",
+        R"({"bad": -})"
+    };
+    cfg.SetInt("preserved", 41);
+    for (const char* invalidJson : invalidNumbers) {
+        CHECK(IO::FileSystem::WriteTextFile(invalidPath, invalidJson));
+        CHECK(!cfg.LoadFromFile(invalidPath));
+        CHECK(cfg.GetInt("preserved", 0) == 41);
+    }
+
+    const char* localeOut = "test_config_locale_out.json";
+    {
+        const std::locale commaLocale(std::locale::classic(),
+                                      new CommaDecimalPoint);
+        ScopedGlobalLocale localeGuard(commaLocale);
+        cfg.SetDouble("locale_number", 12.5);
+        CHECK(cfg.GetDouble("locale_number", 0.0) == 12.5);
+        CHECK(cfg.SaveToFile(localeOut));
+    }
+    std::string localeJson;
+    CHECK(IO::FileSystem::ReadTextFile(localeOut, localeJson));
+    CHECK(localeJson.find("\"locale_number\": 12.5") != std::string::npos);
+
     // Save round-trip
     const char* out = "test_config_out.json";
     cfg.SetString("added", "value");
@@ -203,6 +255,8 @@ void TestConfig() {
 
     IO::FileSystem::Delete(path);
     IO::FileSystem::Delete(out);
+    IO::FileSystem::Delete(invalidPath);
+    IO::FileSystem::Delete(localeOut);
 }
 
 void TestDeterministicTime() {

@@ -3,7 +3,8 @@
 #include "../logging/Logger.h"
 
 #include <cctype>
-#include <cstdlib>
+#include <cmath>
+#include <locale>
 #include <sstream>
 
 namespace StonePotatoes {
@@ -283,15 +284,46 @@ private:
                      std::unordered_map<std::string, FlatEntry>& out) {
         const size_t start = m_Pos;
         if (m_Text[m_Pos] == '-') ++m_Pos;
-        while (m_Pos < m_Text.size() &&
-               (std::isdigit(static_cast<unsigned char>(m_Text[m_Pos])) ||
-                m_Text[m_Pos] == '.' || m_Text[m_Pos] == 'e' ||
-                m_Text[m_Pos] == 'E' || m_Text[m_Pos] == '+' ||
-                m_Text[m_Pos] == '-')) {
+        if (m_Pos >= m_Text.size()) return false;
+
+        if (m_Text[m_Pos] == '0') {
             ++m_Pos;
-        }
-        if (m_Pos == start || (m_Pos - start) == 1 && m_Text[start] == '-') {
+        } else if (m_Text[m_Pos] >= '1' && m_Text[m_Pos] <= '9') {
+            do {
+                ++m_Pos;
+            } while (m_Pos < m_Text.size() &&
+                     std::isdigit(static_cast<unsigned char>(m_Text[m_Pos])));
+        } else {
             return false;
+        }
+
+        if (m_Pos < m_Text.size() && m_Text[m_Pos] == '.') {
+            ++m_Pos;
+            if (m_Pos >= m_Text.size() ||
+                !std::isdigit(static_cast<unsigned char>(m_Text[m_Pos]))) {
+                return false;
+            }
+            do {
+                ++m_Pos;
+            } while (m_Pos < m_Text.size() &&
+                     std::isdigit(static_cast<unsigned char>(m_Text[m_Pos])));
+        }
+
+        if (m_Pos < m_Text.size() &&
+            (m_Text[m_Pos] == 'e' || m_Text[m_Pos] == 'E')) {
+            ++m_Pos;
+            if (m_Pos < m_Text.size() &&
+                (m_Text[m_Pos] == '+' || m_Text[m_Pos] == '-')) {
+                ++m_Pos;
+            }
+            if (m_Pos >= m_Text.size() ||
+                !std::isdigit(static_cast<unsigned char>(m_Text[m_Pos]))) {
+                return false;
+            }
+            do {
+                ++m_Pos;
+            } while (m_Pos < m_Text.size() &&
+                     std::isdigit(static_cast<unsigned char>(m_Text[m_Pos])));
         }
         if (!key.empty()) {
             out[key] = {m_Text.substr(start, m_Pos - start), 'n'};
@@ -369,6 +401,7 @@ bool ConfigManager::LoadFromFile(const char* filename) {
 
 bool ConfigManager::SaveToFile(const char* filename) {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << "{\n";
     size_t i = 0;
     for (const auto& kv : m_Values) {
@@ -416,7 +449,14 @@ double ConfigManager::GetDouble(const char* key, double defaultValue) const {
     if (it == m_Values.end()) {
         return defaultValue;
     }
-    return std::atof(it->second.c_str());
+    std::istringstream input(it->second);
+    input.imbue(std::locale::classic());
+    double value = 0.0;
+    if (!(input >> value) || !std::isfinite(value)) {
+        return defaultValue;
+    }
+    input >> std::ws;
+    return input.eof() ? value : defaultValue;
 }
 
 const char* ConfigManager::GetString(const char* key, const char* defaultValue) const {
@@ -438,7 +478,14 @@ void ConfigManager::SetInt(const char* key, int value) {
 }
 
 void ConfigManager::SetDouble(const char* key, double value) {
+    if (!std::isfinite(value)) {
+        STONEPOTATOES_LOG_WARNING(
+            "ConfigManager: ignoring non-finite value for %s",
+            key ? key : "(null)");
+        return;
+    }
     std::ostringstream ss;
+    ss.imbue(std::locale::classic());
     ss << value;
     m_Values[key] = ss.str();
     m_Types[key] = 'n';
