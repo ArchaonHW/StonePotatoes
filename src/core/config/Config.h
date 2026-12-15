@@ -20,6 +20,7 @@ public:
 
     void SetBool(const char* key, bool value);
     void SetInt(const char* key, int value);
+    // Non-finite values are ignored so configuration output remains valid JSON.
     void SetDouble(const char* key, double value);
     void SetString(const char* key, const char* value);
 
