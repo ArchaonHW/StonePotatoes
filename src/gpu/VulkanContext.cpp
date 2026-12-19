@@ -18,6 +18,7 @@ struct VulkanContext::Impl {
     uint32_t graphicsQueueFamily = std::numeric_limits<uint32_t>::max();
     uint32_t presentQueueFamily = std::numeric_limits<uint32_t>::max();
     uint32_t timestampValidBits = 0;
+    bool supportsDynamicRendering = false;
     VkQueue computeQueue = VK_NULL_HANDLE;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     VkQueue presentQueue = VK_NULL_HANDLE;
@@ -138,6 +139,7 @@ bool VulkanContext::InitializeDevice(uint32_t deviceIndex,
         uint32_t presentFamily = UINT32_MAX;
         VkQueueFamilyProperties computeProperties{};
         VkPhysicalDeviceProperties properties{};
+        bool supportsDynamicRendering = false;
     };
     std::vector<Candidate> candidates;
     for (VkPhysicalDevice device : devices) {
@@ -190,6 +192,24 @@ bool VulkanContext::InitializeDevice(uint32_t deviceIndex,
                                        VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
                 });
             if (!hasSwapchain) continue;
+#ifdef VK_KHR_dynamic_rendering
+            const bool hasDynamicRendering = std::any_of(
+                deviceExtensions.begin(), deviceExtensions.end(),
+                [](const VkExtensionProperties& ext) {
+                    return std::strcmp(ext.extensionName,
+                        VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) == 0;
+                });
+            if (hasDynamicRendering) {
+                VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicFeatures{
+                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+                VkPhysicalDeviceFeatures2 features{
+                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                features.pNext = &dynamicFeatures;
+                vkGetPhysicalDeviceFeatures2(device, &features);
+                candidate.supportsDynamicRendering =
+                    dynamicFeatures.dynamicRendering == VK_TRUE;
+            }
+#endif
         }
         vkGetPhysicalDeviceProperties(device, &candidate.properties);
         candidates.push_back(candidate);
@@ -234,14 +254,28 @@ bool VulkanContext::InitializeDevice(uint32_t deviceIndex,
     VkPhysicalDeviceFeatures enabledFeatures{};
     enabledFeatures.shaderFloat64 = availableFeatures.shaderFloat64;
     const char* swapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    std::vector<const char*> enabledExtensions;
+    if (presentationSurface != VK_NULL_HANDLE)
+        enabledExtensions.push_back(swapchainExtension);
+#ifdef VK_KHR_dynamic_rendering
+    VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRenderingFeatures{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+    if (selected.supportsDynamicRendering) {
+        dynamicRenderingFeatures.dynamicRendering = VK_TRUE;
+        enabledExtensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+    }
+#endif
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     deviceInfo.queueCreateInfoCount = static_cast<uint32_t>(queueInfos.size());
     deviceInfo.pQueueCreateInfos = queueInfos.data();
     deviceInfo.pEnabledFeatures = &enabledFeatures;
-    if (presentationSurface != VK_NULL_HANDLE) {
-        deviceInfo.enabledExtensionCount = 1;
-        deviceInfo.ppEnabledExtensionNames = &swapchainExtension;
-    }
+    deviceInfo.enabledExtensionCount =
+        static_cast<uint32_t>(enabledExtensions.size());
+    deviceInfo.ppEnabledExtensionNames = enabledExtensions.data();
+#ifdef VK_KHR_dynamic_rendering
+    if (selected.supportsDynamicRendering)
+        deviceInfo.pNext = &dynamicRenderingFeatures;
+#endif
     if (vkCreateDevice(selected.device, &deviceInfo, nullptr, &im.device) !=
         VK_SUCCESS) {
         im.lastError = "vkCreateDevice failed";
@@ -253,6 +287,7 @@ bool VulkanContext::InitializeDevice(uint32_t deviceIndex,
     im.graphicsQueueFamily = selected.graphicsFamily;
     im.presentQueueFamily = selected.presentFamily;
     im.presentationSurface = presentationSurface;
+    im.supportsDynamicRendering = selected.supportsDynamicRendering;
     vkGetDeviceQueue(im.device, im.computeQueueFamily, 0, &im.computeQueue);
     if (presentationSurface != VK_NULL_HANDLE) {
         vkGetDeviceQueue(im.device, im.graphicsQueueFamily, 0,
@@ -297,6 +332,7 @@ void VulkanContext::Shutdown() {
     im.graphicsQueueFamily = std::numeric_limits<uint32_t>::max();
     im.presentQueueFamily = std::numeric_limits<uint32_t>::max();
     im.timestampValidBits = 0;
+    im.supportsDynamicRendering = false;
     im.computeQueue = VK_NULL_HANDLE;
     im.graphicsQueue = VK_NULL_HANDLE;
     im.presentQueue = VK_NULL_HANDLE;
@@ -331,6 +367,9 @@ uint32_t VulkanContext::GetPresentQueueFamily() const {
 }
 uint32_t VulkanContext::GetTimestampValidBits() const {
     return m_Impl->timestampValidBits;
+}
+bool VulkanContext::SupportsDynamicRendering() const {
+    return m_Impl->supportsDynamicRendering;
 }
 
 } // namespace StonePotatoes::GPU
