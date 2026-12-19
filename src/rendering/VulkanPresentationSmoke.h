@@ -42,7 +42,9 @@ public:
         const std::function<void(VkCommandBuffer)>& recordDrawCommands);
     GLFWwindow* GetWindow() const;
     VkRenderPass GetRenderPass() const;
+    VkFormat GetColorFormat() const;
     VkFormat GetDepthFormat() const;
+    bool UsesDynamicRendering() const;
     VkExtent2D GetExtent() const;
     uint32_t GetMinImageCount() const;
     uint32_t GetImageCount() const;

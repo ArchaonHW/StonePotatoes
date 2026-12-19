@@ -1,6 +1,6 @@
 # 2D/3D Rendering Technology Review
 
-> Review date: 2026-10-19. Discussion: [Rendering roadmap: modern 2D and 3D techniques](https://github.com/ArchaonHW/StonePotatoes/discussions/81).
+> Review date: 2026-12-15. Discussion: [Rendering roadmap: modern 2D and 3D techniques](https://github.com/ArchaonHW/StonePotatoes/discussions/81).
 
 ## Current project baseline
 
@@ -15,8 +15,12 @@ the transformed flat triangle fallback. Renderer-owned mesh handles retain
 persistent Vulkan vertex/index buffers and submit per-instance transform and
 material data. Destroyed handles are invalidated immediately while buffer
 reclamation is deferred until presentation completion or renderer shutdown, so
-resource release avoids a device-wide idle wait. 2D sprite batching remains a
-follow-up opportunity.
+resource release avoids a device-wide idle wait. When the selected presentation
+device exposes and enables `VK_KHR_dynamic_rendering`, both indexed meshes and
+ImGui use dynamic rendering with explicit swapchain/depth image layout
+transitions. Devices without that feature continue through the Vulkan 1.1
+render-pass path. This capability-selected path does not claim a performance
+improvement. 2D sprite batching remains a follow-up opportunity.
 
 ## Decision proposal
 
@@ -28,11 +32,13 @@ builds supported. Issue #206 implements this with the renderer's current
 Vulkan 1.1 render-pass path, including per-image depth resources that follow
 swapchain resize and shutdown.
 
-Dynamic rendering remains the preferred next architecture step once the
-project establishes an API 1.3 or extension-capability path. Dynamic rendering
-is core in Vulkan 1.3; the current presentation device request remains Vulkan
-1.1, so the initial mesh pass deliberately uses render-pass objects for
-compatibility. [Khronos documents dynamic rendering as core Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html).
+Dynamic rendering is enabled when the selected presentation device exposes
+`VK_KHR_dynamic_rendering` and reports the feature. The renderer records
+explicit color/depth layout barriers and creates compatible mesh and ImGui
+pipelines. The render-pass path remains available on devices without the
+extension. Dynamic rendering is core in Vulkan 1.3, and the extension path
+keeps the application's Vulkan 1.1 instance request compatible with older
+devices. [Khronos documents dynamic rendering as core Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html).
 
 The opaque indexed pass now supports position/normal vertices and a shared
 scene-light uniform, with GGX distribution, Smith geometry, Schlick Fresnel,

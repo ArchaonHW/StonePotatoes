@@ -29,6 +29,8 @@ struct VulkanPresentationSmoke::Impl {
     std::vector<VkImage> depthImages;
     std::vector<VkDeviceMemory> depthMemories;
     std::vector<VkImageView> depthViews;
+    std::vector<VkImageLayout> colorLayouts;
+    std::vector<VkImageLayout> depthLayouts;
     VkRenderPass renderPass = VK_NULL_HANDLE;
     std::vector<VkFramebuffer> framebuffers;
     VkCommandPool commandPool = VK_NULL_HANDLE;
@@ -36,6 +38,10 @@ struct VulkanPresentationSmoke::Impl {
     VkSemaphore imageAvailable = VK_NULL_HANDLE;
     VkSemaphore renderFinished = VK_NULL_HANDLE;
     VkFence frameFence = VK_NULL_HANDLE;
+#ifdef VK_KHR_dynamic_rendering
+    PFN_vkCmdBeginRenderingKHR beginRendering = nullptr;
+    PFN_vkCmdEndRenderingKHR endRendering = nullptr;
+#endif
     std::string lastError;
     bool glfwInitialized = false;
     bool terminateGlfwOnShutdown = true;
@@ -138,6 +144,7 @@ struct VulkanPresentationSmoke::Impl {
             VK_SUCCESS)
             return Fail("failed to query swapchain images");
         images.resize(imageCount);
+        colorLayouts.assign(images.size(), VK_IMAGE_LAYOUT_UNDEFINED);
         if (vkGetSwapchainImagesKHR(device, swapchain, &imageCount,
                                     images.data()) != VK_SUCCESS)
             return Fail("failed to enumerate swapchain images");
@@ -175,6 +182,7 @@ struct VulkanPresentationSmoke::Impl {
         }
         if (depthFormat == VK_FORMAT_UNDEFINED)
             return Fail("no supported Vulkan depth attachment format");
+        depthLayouts.assign(images.size(), VK_IMAGE_LAYOUT_UNDEFINED);
 
         VkPhysicalDeviceMemoryProperties memoryProperties{};
         vkGetPhysicalDeviceMemoryProperties(physical, &memoryProperties);
@@ -336,6 +344,8 @@ struct VulkanPresentationSmoke::Impl {
         framebuffers.clear();
         for (auto view : depthViews) vkDestroyImageView(device, view, nullptr);
         depthViews.clear();
+        colorLayouts.clear();
+        depthLayouts.clear();
         for (auto image : depthImages) vkDestroyImage(device, image, nullptr);
         depthImages.clear();
         for (auto memory : depthMemories) vkFreeMemory(device, memory, nullptr);
@@ -401,6 +411,20 @@ bool VulkanPresentationSmoke::Initialize(const Config& config) {
         Shutdown();
         return im.Fail(error.c_str());
     }
+#ifdef VK_KHR_dynamic_rendering
+    if (im.context->SupportsDynamicRendering()) {
+        im.beginRendering = reinterpret_cast<PFN_vkCmdBeginRenderingKHR>(
+            vkGetDeviceProcAddr(im.context->GetDevice(),
+                                "vkCmdBeginRenderingKHR"));
+        im.endRendering = reinterpret_cast<PFN_vkCmdEndRenderingKHR>(
+            vkGetDeviceProcAddr(im.context->GetDevice(),
+                                "vkCmdEndRenderingKHR"));
+        if (!im.beginRendering || !im.endRendering) {
+            Shutdown();
+            return im.Fail("dynamic rendering device commands are unavailable");
+        }
+    }
+#endif
     if (!im.CreateSwapchain()) {
         const std::string error = im.lastError;
         Shutdown();
@@ -470,19 +494,122 @@ bool VulkanPresentationSmoke::PresentFrame(
         VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS)
         return im.Fail("vkBeginCommandBuffer failed");
-    std::array<VkClearValue, 2> clear{};
-    clear[0].color = clearColor;
-    clear[1].depthStencil = {1.0f, 0};
-    VkRenderPassBeginInfo passInfo{
-        VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    passInfo.renderPass = im.renderPass;
-    passInfo.framebuffer = im.framebuffers[imageIndex];
-    passInfo.renderArea.extent = im.extent;
-    passInfo.clearValueCount = static_cast<uint32_t>(clear.size());
-    passInfo.pClearValues = clear.data();
-    vkCmdBeginRenderPass(commandBuffer, &passInfo, VK_SUBPASS_CONTENTS_INLINE);
-    if (recordDrawCommands) recordDrawCommands(commandBuffer);
-    vkCmdEndRenderPass(commandBuffer);
+#ifdef VK_KHR_dynamic_rendering
+    if (im.context->SupportsDynamicRendering()) {
+        VkImageMemoryBarrier colorToAttachment{
+            VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        colorToAttachment.srcAccessMask = 0;
+        colorToAttachment.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        colorToAttachment.oldLayout = im.colorLayouts[imageIndex];
+        colorToAttachment.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorToAttachment.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        colorToAttachment.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        colorToAttachment.image = im.images[imageIndex];
+        colorToAttachment.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        colorToAttachment.subresourceRange.levelCount = 1;
+        colorToAttachment.subresourceRange.layerCount = 1;
+        const VkPipelineStageFlags colorSourceStage =
+            im.colorLayouts[imageIndex] == VK_IMAGE_LAYOUT_UNDEFINED
+                ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+        VkImageMemoryBarrier depthToAttachment{
+            VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        depthToAttachment.srcAccessMask =
+            im.depthLayouts[imageIndex] == VK_IMAGE_LAYOUT_UNDEFINED
+                ? 0 : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        depthToAttachment.dstAccessMask =
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        depthToAttachment.oldLayout = im.depthLayouts[imageIndex];
+        depthToAttachment.newLayout =
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthToAttachment.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        depthToAttachment.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        depthToAttachment.image = im.depthImages[imageIndex];
+        depthToAttachment.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        if (im.depthFormat == VK_FORMAT_D24_UNORM_S8_UINT)
+            depthToAttachment.subresourceRange.aspectMask |=
+                VK_IMAGE_ASPECT_STENCIL_BIT;
+        depthToAttachment.subresourceRange.levelCount = 1;
+        depthToAttachment.subresourceRange.layerCount = 1;
+        const VkPipelineStageFlags depthSourceStage =
+            im.depthLayouts[imageIndex] == VK_IMAGE_LAYOUT_UNDEFINED
+                ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                : VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        vkCmdPipelineBarrier(commandBuffer,
+            colorSourceStage | depthSourceStage,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
+            0, 0, nullptr, 0, nullptr, 2,
+            std::array<VkImageMemoryBarrier, 2>{
+                colorToAttachment, depthToAttachment}.data());
+
+        VkClearValue colorClear{};
+        colorClear.color = clearColor;
+        VkRenderingAttachmentInfoKHR colorAttachment{
+            VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR};
+        colorAttachment.imageView = im.views[imageIndex];
+        colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAttachment.clearValue = colorClear;
+        VkClearValue depthClear{};
+        depthClear.depthStencil = {1.0f, 0};
+        VkRenderingAttachmentInfoKHR depthAttachment{
+            VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR};
+        depthAttachment.imageView = im.depthViews[imageIndex];
+        depthAttachment.imageLayout =
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.clearValue = depthClear;
+        VkRenderingInfoKHR renderingInfo{
+            VK_STRUCTURE_TYPE_RENDERING_INFO_KHR};
+        renderingInfo.renderArea.extent = im.extent;
+        renderingInfo.layerCount = 1;
+        renderingInfo.colorAttachmentCount = 1;
+        renderingInfo.pColorAttachments = &colorAttachment;
+        renderingInfo.pDepthAttachment = &depthAttachment;
+        im.beginRendering(commandBuffer, &renderingInfo);
+        if (recordDrawCommands) recordDrawCommands(commandBuffer);
+        im.endRendering(commandBuffer);
+
+        VkImageMemoryBarrier colorToPresent{
+            VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        colorToPresent.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        colorToPresent.dstAccessMask = 0;
+        colorToPresent.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorToPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        colorToPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        colorToPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        colorToPresent.image = im.images[imageIndex];
+        colorToPresent.subresourceRange = colorToAttachment.subresourceRange;
+        vkCmdPipelineBarrier(commandBuffer,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0,
+            0, nullptr, 0, nullptr, 1, &colorToPresent);
+        im.colorLayouts[imageIndex] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        im.depthLayouts[imageIndex] =
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    } else
+#endif
+    {
+        std::array<VkClearValue, 2> clear{};
+        clear[0].color = clearColor;
+        clear[1].depthStencil = {1.0f, 0};
+        VkRenderPassBeginInfo passInfo{
+            VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        passInfo.renderPass = im.renderPass;
+        passInfo.framebuffer = im.framebuffers[imageIndex];
+        passInfo.renderArea.extent = im.extent;
+        passInfo.clearValueCount = static_cast<uint32_t>(clear.size());
+        passInfo.pClearValues = clear.data();
+        vkCmdBeginRenderPass(commandBuffer, &passInfo,
+                             VK_SUBPASS_CONTENTS_INLINE);
+        if (recordDrawCommands) recordDrawCommands(commandBuffer);
+        vkCmdEndRenderPass(commandBuffer);
+    }
     if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
         return im.Fail("vkEndCommandBuffer failed");
     if (vkResetFences(device, 1, &im.frameFence) != VK_SUCCESS)
@@ -524,8 +651,14 @@ GLFWwindow* VulkanPresentationSmoke::GetWindow() const {
 VkRenderPass VulkanPresentationSmoke::GetRenderPass() const {
     return m_Impl->renderPass;
 }
+VkFormat VulkanPresentationSmoke::GetColorFormat() const {
+    return m_Impl->format;
+}
 VkFormat VulkanPresentationSmoke::GetDepthFormat() const {
     return m_Impl->depthFormat;
+}
+bool VulkanPresentationSmoke::UsesDynamicRendering() const {
+    return m_Impl->context && m_Impl->context->SupportsDynamicRendering();
 }
 VkExtent2D VulkanPresentationSmoke::GetExtent() const { return m_Impl->extent; }
 uint32_t VulkanPresentationSmoke::GetMinImageCount() const {

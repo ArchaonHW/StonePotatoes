@@ -45,6 +45,7 @@ public:
     uint32_t GetGraphicsQueueFamily() const;
     uint32_t GetPresentQueueFamily() const;
     uint32_t GetTimestampValidBits() const;
+    bool SupportsDynamicRendering() const;
 #endif
 
 private:

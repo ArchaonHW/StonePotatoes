@@ -33,6 +33,9 @@ int RunDemo(uint32_t maxFrames) {
         std::fprintf(stderr, "Renderer initialization failed\n");
         return 1;
     }
+    std::printf("Presentation rendering mode: %s\n",
+        renderer.GetVulkanContext()->SupportsDynamicRendering()
+            ? "dynamic rendering" : "Vulkan render pass");
     if (!renderer.SetCamera3D({3.0f, 2.0f, 5.0f}, {0.0f, 0.0f, 0.0f})) {
         std::fprintf(stderr, "3D camera configuration failed\n");
         renderer.Shutdown();

@@ -133,6 +133,7 @@ struct Renderer::Impl {
     std::unique_ptr<VulkanPresentationSmoke> presentation;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     VkRenderPass imguiPipelineRenderPass = VK_NULL_HANDLE;
+    std::uint64_t imguiPipelineGeneration = 0;
     VkPipeline meshPipeline = VK_NULL_HANDLE;
     VkPipelineLayout meshPipelineLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout meshDescriptorSetLayout = VK_NULL_HANDLE;
@@ -311,8 +312,31 @@ struct Renderer::Impl {
         pipelineInfo.pColorBlendState = &blend;
         pipelineInfo.pDynamicState = &dynamic;
         pipelineInfo.layout = meshPipelineLayout;
-        pipelineInfo.renderPass = renderPass;
-        pipelineInfo.subpass = 0;
+        if (presentation->UsesDynamicRendering()) {
+#ifdef VK_KHR_dynamic_rendering
+            VkPipelineRenderingCreateInfoKHR renderingInfo{
+                VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR};
+            const VkFormat colorFormat = presentation->GetColorFormat();
+            renderingInfo.colorAttachmentCount = 1;
+            renderingInfo.pColorAttachmentFormats = &colorFormat;
+            renderingInfo.depthAttachmentFormat =
+                presentation->GetDepthFormat();
+            if (renderingInfo.depthAttachmentFormat ==
+                VK_FORMAT_D24_UNORM_S8_UINT) {
+                renderingInfo.stencilAttachmentFormat =
+                    renderingInfo.depthAttachmentFormat;
+            }
+            pipelineInfo.pNext = &renderingInfo;
+            pipelineInfo.renderPass = VK_NULL_HANDLE;
+#else
+            vkDestroyShaderModule(context->GetDevice(), vertexModule, nullptr);
+            vkDestroyShaderModule(context->GetDevice(), fragmentModule, nullptr);
+            return false;
+#endif
+        } else {
+            pipelineInfo.renderPass = renderPass;
+            pipelineInfo.subpass = 0;
+        }
         const VkResult result = vkCreateGraphicsPipelines(
             context->GetDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr,
             &meshPipeline);
@@ -688,9 +712,29 @@ struct Renderer::Impl {
         info.PipelineInfoMain.RenderPass = presentation->GetRenderPass();
         info.PipelineInfoMain.Subpass = 0;
         info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+        info.UseDynamicRendering = presentation->UsesDynamicRendering();
+#ifdef VK_KHR_dynamic_rendering
+        VkPipelineRenderingCreateInfoKHR dynamicRenderingInfo{
+            VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR};
+        const VkFormat colorFormat = presentation->GetColorFormat();
+        dynamicRenderingInfo.colorAttachmentCount = 1;
+        dynamicRenderingInfo.pColorAttachmentFormats = &colorFormat;
+        dynamicRenderingInfo.depthAttachmentFormat =
+            presentation->GetDepthFormat();
+        if (dynamicRenderingInfo.depthAttachmentFormat ==
+            VK_FORMAT_D24_UNORM_S8_UINT) {
+            dynamicRenderingInfo.stencilAttachmentFormat =
+                dynamicRenderingInfo.depthAttachmentFormat;
+        }
+        if (info.UseDynamicRendering) {
+            info.PipelineInfoMain.PipelineRenderingCreateInfo =
+                dynamicRenderingInfo;
+        }
+#endif
         if (!ImGui_ImplVulkan_Init(&info)) return false;
         imguiVulkan = true;
         imguiPipelineRenderPass = presentation->GetRenderPass();
+        imguiPipelineGeneration = presentation->GetSwapchainGeneration();
         return true;
     }
 
@@ -831,13 +875,35 @@ bool Renderer::EndFrame() {
         clear, [&im, drawData, meshUploadReady, meshPipelineReady, vertexBuffer,
                 indexBuffer](VkCommandBuffer commandBuffer) {
             const VkRenderPass renderPass = im.presentation->GetRenderPass();
-            if (renderPass != im.imguiPipelineRenderPass) {
+            const std::uint64_t generation =
+                im.presentation->GetSwapchainGeneration();
+            if (renderPass != im.imguiPipelineRenderPass ||
+                generation != im.imguiPipelineGeneration) {
                 ImGui_ImplVulkan_PipelineInfo pipelineInfo{};
                 pipelineInfo.RenderPass = renderPass;
                 pipelineInfo.Subpass = 0;
                 pipelineInfo.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+#ifdef VK_KHR_dynamic_rendering
+                VkPipelineRenderingCreateInfoKHR dynamicRenderingInfo{
+                    VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR};
+                const VkFormat colorFormat = im.presentation->GetColorFormat();
+                dynamicRenderingInfo.colorAttachmentCount = 1;
+                dynamicRenderingInfo.pColorAttachmentFormats = &colorFormat;
+                dynamicRenderingInfo.depthAttachmentFormat =
+                    im.presentation->GetDepthFormat();
+                if (dynamicRenderingInfo.depthAttachmentFormat ==
+                    VK_FORMAT_D24_UNORM_S8_UINT) {
+                    dynamicRenderingInfo.stencilAttachmentFormat =
+                        dynamicRenderingInfo.depthAttachmentFormat;
+                }
+                if (im.presentation->UsesDynamicRendering()) {
+                    pipelineInfo.PipelineRenderingCreateInfo =
+                        dynamicRenderingInfo;
+                }
+#endif
                 ImGui_ImplVulkan_CreateMainPipeline(&pipelineInfo);
                 im.imguiPipelineRenderPass = renderPass;
+                im.imguiPipelineGeneration = generation;
             }
             if (meshPipelineReady) {
                 const VkExtent2D extent = im.presentation->GetExtent();
