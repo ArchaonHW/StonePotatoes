@@ -209,10 +209,18 @@ if(Vulkan_FOUND AND TARGET StonePotatoesVulkanComputeRendererDemo AND
                 $<TARGET_FILE:StonePotatoesVulkanPresentationSmoke>
                 --frames 3 --resize-at-frame 1
         )
+        add_test(NAME vulkan_presentation_renderpass_runtime
+            COMMAND ${STONEPOTATOES_XVFB_RUN} -a
+                $<TARGET_FILE:StonePotatoesVulkanPresentationSmoke>
+                --frames 3 --force-render-pass
+        )
         set_tests_properties(vulkan_compute_renderer_runtime PROPERTIES
             TIMEOUT 90
         )
         set_tests_properties(vulkan_presentation_resize_runtime PROPERTIES
+            TIMEOUT 90
+        )
+        set_tests_properties(vulkan_presentation_renderpass_runtime PROPERTIES
             TIMEOUT 90
         )
     endif()

@@ -45,6 +45,7 @@ struct VulkanPresentationSmoke::Impl {
     std::string lastError;
     bool glfwInitialized = false;
     bool terminateGlfwOnShutdown = true;
+    bool preferDynamicRendering = true;
     bool swapchainDirty = false;
     std::uint64_t swapchainGeneration = 0;
 
@@ -377,6 +378,7 @@ bool VulkanPresentationSmoke::Initialize(const Config& config) {
     im.lastError.clear();
     if (im.window) return true;
     im.terminateGlfwOnShutdown = config.terminateGlfwOnShutdown;
+    im.preferDynamicRendering = config.preferDynamicRendering;
     if (!glfwInit()) return im.Fail("glfwInit failed");
     im.glfwInitialized = true;
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -412,7 +414,8 @@ bool VulkanPresentationSmoke::Initialize(const Config& config) {
         return im.Fail(error.c_str());
     }
 #ifdef VK_KHR_dynamic_rendering
-    if (im.context->SupportsDynamicRendering()) {
+    if (im.preferDynamicRendering &&
+        im.context->SupportsDynamicRendering()) {
         im.beginRendering = reinterpret_cast<PFN_vkCmdBeginRenderingKHR>(
             vkGetDeviceProcAddr(im.context->GetDevice(),
                                 "vkCmdBeginRenderingKHR"));
@@ -495,7 +498,8 @@ bool VulkanPresentationSmoke::PresentFrame(
     if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS)
         return im.Fail("vkBeginCommandBuffer failed");
 #ifdef VK_KHR_dynamic_rendering
-    if (im.context->SupportsDynamicRendering()) {
+    if (im.preferDynamicRendering &&
+        im.context->SupportsDynamicRendering()) {
         VkImageMemoryBarrier colorToAttachment{
             VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         colorToAttachment.srcAccessMask = 0;
@@ -658,7 +662,8 @@ VkFormat VulkanPresentationSmoke::GetDepthFormat() const {
     return m_Impl->depthFormat;
 }
 bool VulkanPresentationSmoke::UsesDynamicRendering() const {
-    return m_Impl->context && m_Impl->context->SupportsDynamicRendering();
+    return m_Impl->preferDynamicRendering && m_Impl->context &&
+           m_Impl->context->SupportsDynamicRendering();
 }
 VkExtent2D VulkanPresentationSmoke::GetExtent() const { return m_Impl->extent; }
 uint32_t VulkanPresentationSmoke::GetMinImageCount() const {
