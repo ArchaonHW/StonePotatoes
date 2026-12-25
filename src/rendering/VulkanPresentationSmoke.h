@@ -25,6 +25,7 @@ public:
         int height = 480;
         const char* title = "StonePotatoes Vulkan presentation smoke";
         bool terminateGlfwOnShutdown = true;
+        bool preferDynamicRendering = true;
     };
 
     explicit VulkanPresentationSmoke(

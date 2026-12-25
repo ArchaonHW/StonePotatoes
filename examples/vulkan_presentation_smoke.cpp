@@ -12,7 +12,8 @@ namespace {
 
 void PrintUsage(const char* executable) {
     std::fprintf(stderr,
-        "Usage: %s [--frames N] [--resize-at-frame N]\n", executable);
+        "Usage: %s [--frames N] [--resize-at-frame N] [--force-render-pass]\n",
+        executable);
 }
 
 bool ParsePositiveInt(const char* value, int& result) {
@@ -38,6 +39,7 @@ bool ParseNonNegativeInt(const char* value, int& result) {
 int main(int argc, char** argv) {
     int frameLimit = 0;
     int resizeAtFrame = -1;
+    bool forceRenderPass = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
             if (!ParsePositiveInt(argv[++i], frameLimit)) {
@@ -50,6 +52,8 @@ int main(int argc, char** argv) {
                 PrintUsage(argv[0]);
                 return 2;
             }
+        } else if (std::strcmp(argv[i], "--force-render-pass") == 0) {
+            forceRenderPass = true;
         } else {
             PrintUsage(argv[0]);
             return 2;
@@ -62,7 +66,9 @@ int main(int argc, char** argv) {
     }
 
     StonePotatoes::Rendering::VulkanPresentationSmoke presentation;
-    if (!presentation.Initialize()) {
+    StonePotatoes::Rendering::VulkanPresentationSmoke::Config config;
+    config.preferDynamicRendering = !forceRenderPass;
+    if (!presentation.Initialize(config)) {
         std::fprintf(stderr, "Vulkan presentation initialization failed: %s\n",
                      presentation.LastError().c_str());
         return 1;

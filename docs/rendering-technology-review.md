@@ -38,7 +38,9 @@ explicit color/depth layout barriers and creates compatible mesh and ImGui
 pipelines. The render-pass path remains available on devices without the
 extension. Dynamic rendering is core in Vulkan 1.3, and the extension path
 keeps the application's Vulkan 1.1 instance request compatible with older
-devices. [Khronos documents dynamic rendering as core Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html).
+devices. CI runs the renderer and resize smoke tests with the capability-selected
+path, plus a forced render-pass smoke to retain direct coverage of the fallback.
+[Khronos documents dynamic rendering as core Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html).
 
 The opaque indexed pass now supports position/normal vertices and a shared
 scene-light uniform, with GGX distribution, Smith geometry, Schlick Fresnel,
