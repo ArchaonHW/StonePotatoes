@@ -93,7 +93,7 @@ jobs:
       - name: Build Vulkan backend
         run: cmake --build build-vulkan --target StonePotatoesVulkanTests StonePotatoesVulkanPresentationSmoke StonePotatoesVulkanComputeRendererDemo StonePotatoesIndexedMeshSubmissionBenchmark StonePotatoesEditor StonePotatoesEditorTests -j"$(nproc)"
       - name: Test Vulkan backend
-          run: ctest --test-dir build-vulkan -R 'vulkan_(unit|compute_renderer_runtime|presentation_resize_runtime|presentation_renderpass_runtime)|editor_(session_unit|runtime_smoke)' --output-on-failure --timeout 300
+        run: ctest --test-dir build-vulkan -R 'vulkan_(unit|compute_renderer_runtime|presentation_resize_runtime|presentation_renderpass_runtime)|editor_(session_unit|runtime_smoke)' --output-on-failure --timeout 300
       - name: Record software Vulkan indexed-mesh benchmark
         run: |
           set -o pipefail
