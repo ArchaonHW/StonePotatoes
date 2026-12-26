@@ -20,7 +20,10 @@ device exposes and enables `VK_KHR_dynamic_rendering`, both indexed meshes and
 ImGui use dynamic rendering with explicit swapchain/depth image layout
 transitions. Devices without that feature continue through the Vulkan 1.1
 render-pass path. This capability-selected path does not claim a performance
-improvement. 2D sprite batching remains a follow-up opportunity.
+improvement. The 2D path now culls fully offscreen projected sprites before
+adding ImGui geometry, while retaining rotated and partially visible edge
+sprites. The submission benchmark reports its visible sprite count with the
+draw-data totals. 2D GPU instancing remains a follow-up opportunity.
 
 ## Decision proposal
 
