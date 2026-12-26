@@ -179,6 +179,16 @@ std::vector<ProjectedSprite2D> Renderer2D::ProjectSprites(
             !IsFinite(result.positions[3])) {
             continue;
         }
+        glm::vec2 minimum = result.positions[0];
+        glm::vec2 maximum = result.positions[0];
+        for (std::size_t i = 1; i < result.positions.size(); ++i) {
+            minimum = glm::min(minimum, result.positions[i]);
+            maximum = glm::max(maximum, result.positions[i]);
+        }
+        if (maximum.x <= 0.0f || maximum.y <= 0.0f ||
+            minimum.x >= viewport.x || minimum.y >= viewport.y) {
+            continue;
+        }
         projected.push_back(result);
     }
 

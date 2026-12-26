@@ -90,6 +90,7 @@ int main(int argc, char** argv) {
     std::uint64_t vertices = 0;
     std::uint64_t indices = 0;
     std::uint64_t drawCommands = 0;
+    std::uint64_t visibleSprites = 0;
     std::uint32_t completedFrames = 0;
     bool succeeded = true;
 
@@ -124,6 +125,7 @@ int main(int argc, char** argv) {
                     drawCommands += static_cast<std::uint64_t>(
                         drawList->CmdBuffer.Size);
                 }
+                visibleSprites = vertices / 4;
             }
         }
         const auto frameEnd = Clock::now();
@@ -159,7 +161,8 @@ int main(int argc, char** argv) {
     };
     std::printf("sprites=%u frames=%u warmup=10\n", options.sprites,
                 completedFrames);
-    std::printf("draw_data vertices=%llu indices=%llu commands=%llu\n",
+    std::printf("draw_data visible_sprites=%llu vertices=%llu indices=%llu commands=%llu\n",
+        static_cast<unsigned long long>(visibleSprites),
         static_cast<unsigned long long>(vertices),
         static_cast<unsigned long long>(indices),
         static_cast<unsigned long long>(drawCommands));
